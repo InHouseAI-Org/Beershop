@@ -167,12 +167,14 @@ const collectCredit = async (req, res) => {
     const username = req.user.username;
 
     if (!creditHolderId || !amountCollected || !collectedIn) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Credit holder ID, amount collected, and collection account are required' });
     }
 
     // Validate collectedIn enum
     const validCollectedIn = ['cash_balance', 'bank_balance', 'gala_balance'];
     if (!validCollectedIn.includes(collectedIn)) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: 'collectedIn must be one of: cash_balance, bank_balance, gala_balance'
       });
@@ -180,17 +182,20 @@ const collectCredit = async (req, res) => {
 
     const amount = parseFloat(amountCollected);
     if (amount <= 0) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Amount collected must be greater than 0' });
     }
 
-    const creditHolder = await db.getCreditHolderById(creditHolderId);
+    const creditHolder = await db.getCreditHolderById(creditHolderId, client);
 
     if (!creditHolder) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Credit holder not found' });
     }
 
     // Check if credit holder belongs to user's organisation
     if (creditHolder.organisation_id !== req.user.organisationId) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Access denied' });
     }
 
@@ -209,7 +214,7 @@ const collectCredit = async (req, res) => {
     // Update credit holder with new amount payable
     const updatedCreditHolder = await db.updateCreditHolder(creditHolderId, {
       amountPayable: newPayable
-    });
+    }, client);
 
     // Add collected amount to the selected balance
     const balanceUpdate = {};
@@ -220,10 +225,10 @@ const collectCredit = async (req, res) => {
     } else if (collectedIn === 'gala_balance') {
       balanceUpdate.galaBalance = amount;
     }
-    await db.incrementOrganisationBalances(req.user.organisationId, balanceUpdate);
+    await db.incrementOrganisationBalances(req.user.organisationId, balanceUpdate, client);
 
     // Get the updated balance for confirmation
-    const orgBalances = await db.getOrganisationBalances(req.user.organisationId);
+    const orgBalances = await db.getOrganisationBalances(req.user.organisationId, client);
     let newBalance = 0;
     if (collectedIn === 'cash_balance') {
       newBalance = parseFloat(orgBalances.cash_balance || 0);
@@ -245,7 +250,7 @@ const collectCredit = async (req, res) => {
       transactionType: 'collected',
       saleId: null,
       collectedIn: collectedIn
-    });
+    }, client);
 
     // Create balance_transaction entry
     const collectionDate = new Date().toISOString().split('T')[0];
@@ -355,6 +360,17 @@ const deleteCreditCollection = async (req, res) => {
     }
 
     const collection = collectionResult.rows[0];
+    if (collection.transaction_type !== 'collected') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Only credit collection entries can be deleted here' });
+    }
+    if (collection.collection_type === 'collected_on_shop' || collection.sale_id) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        error: 'Cannot delete credit collected on shop directly. Please reject or delete the linked sales report instead.'
+      });
+    }
+
     const amountCollected = parseFloat(collection.amount_collected);
     const creditHolderId = collection.credit_holder_id;
     const collectedIn = collection.collected_in;
@@ -362,7 +378,7 @@ const deleteCreditCollection = async (req, res) => {
     console.log(`[Delete Credit Collection] Deleting collection ID: ${id}, Amount: ₹${amountCollected}, Account: ${collectedIn}`);
 
     // Get current credit holder
-    const creditHolder = await db.getCreditHolderById(creditHolderId);
+    const creditHolder = await db.getCreditHolderById(creditHolderId, client);
     if (!creditHolder) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Credit holder not found' });
@@ -386,7 +402,7 @@ const deleteCreditCollection = async (req, res) => {
     } else if (collectedIn === 'gala_balance') {
       balanceUpdate.galaBalance = -amountCollected;
     }
-    await db.incrementOrganisationBalances(organisationId, balanceUpdate);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdate, client);
 
     console.log(`[Delete Credit Collection] Deducted ₹${amountCollected} from ${collectedIn}`);
 
@@ -395,7 +411,7 @@ const deleteCreditCollection = async (req, res) => {
     const newPayable = currentPayable + amountCollected;
     const updatedCreditHolder = await db.updateCreditHolder(creditHolderId, {
       amountPayable: newPayable
-    });
+    }, client);
 
     console.log(`[Delete Credit Collection] Restored ₹${amountCollected} to credit holder payable (${currentPayable} → ${newPayable})`);
 

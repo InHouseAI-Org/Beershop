@@ -1,9 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
-import { Package, Calendar, Trash2, Plus } from 'lucide-react';
+import { Package, Calendar, Trash2, Plus, Download } from 'lucide-react';
 import MobileTable from '../common/MobileTable';
 import CustomDropdown from '../common/CustomDropdown';
 import DeleteConfirmModal from '../common/DeleteConfirmModal';
+import { exportOrderBillToPDF } from '../../utils/pdfExport';
+import {
+  getOrderItemsTotal,
+  calculateDiscountPercentFromAmount,
+  getEffectiveOrderDiscountPercent,
+  formatPercentNumber,
+  formatDiscountHeading,
+  calculateOrderGrandTotal,
+  syncDiscountFields
+} from '../../utils/orderDiscount';
 
 const OrdersTab = () => {
   const [orders, setOrders] = useState([]);
@@ -24,6 +34,7 @@ const OrdersTab = () => {
     orderData: [],
     tax: '',
     misc: '',
+    discountPercent: '',
     discount: '',
     scheme: '',
     tcs: '',
@@ -31,6 +42,7 @@ const OrdersTab = () => {
     paymentOutstandingDate: '',
     remarks: ''
   });
+  const [discountInputMode, setDiscountInputMode] = useState('percent');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -111,14 +123,31 @@ const OrdersTab = () => {
   const handleOpenOrderForm = (order = null) => {
     if (order) {
       setEditingOrder(order);
+      const orderItems = order.order_data || [];
+      const itemsTotal = getOrderItemsTotal(orderItems);
+      const storedPct = parseFloat(order.discount_percent || 0);
+      const storedDiscount = parseFloat(order.discount || 0);
+      let initialDiscountPercent = '';
+      let initialMode = 'percent';
+
+      if (storedPct > 0) {
+        initialDiscountPercent = storedPct.toFixed(2);
+        initialMode = 'percent';
+      } else if (storedDiscount > 0 && itemsTotal > 0) {
+        initialDiscountPercent = calculateDiscountPercentFromAmount(itemsTotal, storedDiscount).toFixed(2);
+        initialMode = 'amount';
+      }
+
+      setDiscountInputMode(initialMode);
       setFormData({
         distributorId: order.distributor_id,
         orderDate: order.order_date ? new Date(order.order_date).toISOString().split('T')[0] : '',
         billNumber: order.bill_number || '',
-        orderData: order.order_data || [],
+        orderData: orderItems,
         tax: order.tax || '',
         misc: order.misc || '',
-        discount: order.discount || '',
+        discountPercent: initialDiscountPercent,
+        discount: storedDiscount > 0 ? storedDiscount.toFixed(2) : '',
         scheme: order.scheme || '',
         tcs: order.tcs || '',
         tds: order.tds || '',
@@ -127,6 +156,7 @@ const OrdersTab = () => {
       });
     } else {
       setEditingOrder(null);
+      setDiscountInputMode('percent');
       const todayDate = new Date().toISOString().split('T')[0];
       setFormData({
         distributorId: '',
@@ -135,6 +165,7 @@ const OrdersTab = () => {
         orderData: [],
         tax: '',
         misc: '',
+        discountPercent: '',
         discount: '',
         scheme: '',
         tcs: '',
@@ -154,6 +185,7 @@ const OrdersTab = () => {
     setShowOrderForm(false);
     setEditingOrder(null);
     setOrderDateWarning('');
+    setDiscountInputMode('percent');
     setFormData({
       distributorId: '',
       orderDate: new Date().toISOString().split('T')[0],
@@ -161,6 +193,7 @@ const OrdersTab = () => {
       orderData: [],
       tax: '',
       misc: '',
+      discountPercent: '',
       discount: '',
       scheme: '',
       tcs: '',
@@ -180,33 +213,51 @@ const OrdersTab = () => {
     setSelectedOrder(null);
   };
 
+  const applyOrderDataUpdate = (nextOrderData) => {
+    setFormData((prev) => ({
+      ...prev,
+      orderData: nextOrderData,
+      ...syncDiscountFields(nextOrderData, prev, discountInputMode)
+    }));
+  };
+
   const addOrderItem = () => {
-    setFormData({
-      ...formData,
-      orderData: [...formData.orderData, { product_id: '', qty: '', buy_price: '' }]
-    });
+    applyOrderDataUpdate([...formData.orderData, { product_id: '', qty: '', buy_price: '' }]);
   };
 
   const updateOrderItem = (index, field, value) => {
-    const updated = [...formData.orderData];
-    updated[index][field] = value;
-
-    // Auto-populate buy_price when product is selected
-    if (field === 'product_id' && value) {
-      const selectedProduct = products.find(p => p.id === value);
-      if (selectedProduct && selectedProduct.buy_price) {
-        updated[index]['buy_price'] = selectedProduct.buy_price;
+    const updated = formData.orderData.map((item, i) => {
+      if (i !== index) return item;
+      const nextItem = { ...item, [field]: value };
+      if (field === 'product_id' && value) {
+        const selectedProduct = products.find((p) => p.id === value);
+        if (selectedProduct && selectedProduct.buy_price) {
+          nextItem.buy_price = selectedProduct.buy_price;
+        }
       }
-    }
-
-    setFormData({ ...formData, orderData: updated });
+      return nextItem;
+    });
+    applyOrderDataUpdate(updated);
   };
 
   const removeOrderItem = (index) => {
-    setFormData({
-      ...formData,
-      orderData: formData.orderData.filter((_, i) => i !== index)
-    });
+    applyOrderDataUpdate(formData.orderData.filter((_, i) => i !== index));
+  };
+
+  const handleDiscountPercentChange = (value) => {
+    setDiscountInputMode('percent');
+    setFormData((prev) => ({
+      ...prev,
+      ...syncDiscountFields(prev.orderData, { ...prev, discountPercent: value }, 'percent')
+    }));
+  };
+
+  const handleDiscountAmountChange = (value) => {
+    setDiscountInputMode('amount');
+    setFormData((prev) => ({
+      ...prev,
+      ...syncDiscountFields(prev.orderData, { ...prev, discount: value }, 'amount')
+    }));
   };
 
   const checkOrderDateGap = (selectedDate) => {
@@ -265,6 +316,22 @@ const OrdersTab = () => {
       return;
     }
 
+    if (formData.discountPercent !== '' && formData.discountPercent !== undefined) {
+      const pct = parseFloat(formData.discountPercent);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+        setError('Discount percentage must be between 0 and 100');
+        return;
+      }
+    }
+
+    if (formData.discount !== '' && formData.discount !== undefined) {
+      const amt = parseFloat(formData.discount);
+      if (!Number.isFinite(amt) || amt < 0) {
+        setError('Discount amount cannot be negative');
+        return;
+      }
+    }
+
     try {
       // Calculate totals for order items
       const orderDataWithTotals = formData.orderData.map(item => ({
@@ -280,6 +347,7 @@ const OrdersTab = () => {
         billNumber: formData.billNumber,
         tax: formData.tax,
         misc: formData.misc,
+        discountPercent: formData.discountPercent,
         discount: formData.discount,
         scheme: formData.scheme,
         tcs: formData.tcs,
@@ -343,12 +411,7 @@ const OrdersTab = () => {
     return product ? product.product_name : 'Unknown Product';
   };
 
-  const getTotalOrderValue = (orderData) => {
-    if (!orderData || !Array.isArray(orderData)) return 0;
-    return orderData.reduce((total, item) => {
-      return total + (parseFloat(item.qty || 0) * parseFloat(item.buy_price || 0));
-    }, 0);
-  };
+  const getTotalOrderValue = (orderData) => getOrderItemsTotal(orderData);
 
   if (loading) {
     return <div>Loading...</div>;
@@ -431,11 +494,11 @@ const OrdersTab = () => {
                     }}
                   />
                   <small style={{ color: '#666', fontSize: '0.875rem', marginTop: '0.5rem', display: 'block' }}>
-                    You can select dates from {(() => {
+                    {lastSalesReportDate ? (() => {
                       const minDate = new Date(lastSalesReportDate);
                       minDate.setDate(minDate.getDate() + 1);
-                      return minDate.toLocaleDateString();
-                    })()} to today
+                      return `You can select dates from ${minDate.toLocaleDateString()} to today`;
+                    })() : 'Select order date up to today'}
                   </small>
                   {orderDateWarning && !editingOrder && (
                     <div style={{
@@ -584,8 +647,8 @@ const OrdersTab = () => {
                 Payment & Additional Charges
               </h3>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', marginBottom: '1.5rem' }}>
-                <div className="form-group">
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem', alignItems: 'start' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
                   <label htmlFor="tax" style={{ fontSize: '1.125rem', fontWeight: '600' }}>
                     Tax (₹)
                   </label>
@@ -602,7 +665,7 @@ const OrdersTab = () => {
                   />
                 </div>
 
-                <div className="form-group">
+                <div className="form-group" style={{ marginBottom: 0 }}>
                   <label htmlFor="misc" style={{ fontSize: '1.125rem', fontWeight: '600' }}>
                     Miscellaneous (₹)
                   </label>
@@ -619,7 +682,7 @@ const OrdersTab = () => {
                   />
                 </div>
 
-                <div className="form-group">
+                <div className="form-group" style={{ marginBottom: 0 }}>
                   <label htmlFor="scheme" style={{ fontSize: '1.125rem', fontWeight: '600' }}>
                     Scheme (₹)
                   </label>
@@ -636,7 +699,35 @@ const OrdersTab = () => {
                   />
                 </div>
 
-                <div className="form-group">
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="discountPercent" style={{ fontSize: '1.125rem', fontWeight: '600' }}>
+                    Discount (%)
+                  </label>
+                  <input
+                    type="number"
+                    id="discountPercent"
+                    className="form-control"
+                    value={formData.discountPercent}
+                    onChange={(e) => handleDiscountPercentChange(e.target.value)}
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    placeholder="0.00"
+                    style={{ fontSize: '1.125rem', padding: '1rem' }}
+                  />
+                  <small style={{
+                    color: parseFloat(formData.discountPercent || 0) > 100 || parseFloat(formData.discountPercent || 0) < 0 ? '#c62828' : '#666',
+                    fontWeight: parseFloat(formData.discountPercent || 0) > 100 || parseFloat(formData.discountPercent || 0) < 0 ? '600' : '400',
+                    display: 'block',
+                    marginTop: '0.25rem'
+                  }}>
+                    {parseFloat(formData.discountPercent || 0) > 100 || parseFloat(formData.discountPercent || 0) < 0
+                      ? 'Discount % must be between 0 and 100'
+                      : `Auto-calculates on Items Total (₹${getTotalOrderValue(formData.orderData).toFixed(2)})`}
+                  </small>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
                   <label htmlFor="discount" style={{ fontSize: '1.125rem', fontWeight: '600' }}>
                     Discount (₹)
                   </label>
@@ -645,15 +736,20 @@ const OrdersTab = () => {
                     id="discount"
                     className="form-control"
                     value={formData.discount}
-                    onChange={(e) => setFormData({ ...formData, discount: e.target.value })}
+                    onChange={(e) => handleDiscountAmountChange(e.target.value)}
                     step="0.01"
                     min="0"
                     placeholder="0.00"
                     style={{ fontSize: '1.125rem', padding: '1rem' }}
                   />
+                  <small style={{ color: '#666', display: 'block', marginTop: '0.25rem' }}>
+                    {parseFloat(formData.discountPercent || 0) > 0
+                      ? `${formatPercentNumber(formData.discountPercent)}% applied (editable override)`
+                      : 'Or enter flat ₹ to sync %'}
+                  </small>
                 </div>
 
-                <div className="form-group">
+                <div className="form-group" style={{ marginBottom: 0 }}>
                   <label htmlFor="tcs" style={{ fontSize: '1.125rem', fontWeight: '600' }}>
                     TCS (₹)
                   </label>
@@ -670,7 +766,7 @@ const OrdersTab = () => {
                   />
                 </div>
 
-                <div className="form-group">
+                <div className="form-group" style={{ marginBottom: 0 }}>
                   <label htmlFor="tds" style={{ fontSize: '1.125rem', fontWeight: '600' }}>
                     TDS (₹)
                   </label>
@@ -746,7 +842,9 @@ const OrdersTab = () => {
                     </p>
                   </div>
                   <div style={{ display: 'flex',justifyContent:'space-between', flexDirection: 'column',alignItems:'center', gap: '0.5rem' }}>
-                    <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>Discount</p>
+                    <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>
+                      {formatDiscountHeading(formData.discount, formData.discountPercent)}
+                    </p>
                     <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: '700', color: '#f57c00' }}>
                       -₹{parseFloat(formData.discount || 0).toFixed(2)}
                     </p>
@@ -759,14 +857,14 @@ const OrdersTab = () => {
                   </div>
                   <div style={{ display: 'flex',justifyContent:'space-between', flexDirection: 'column',alignItems:'center', gap: '0.5rem' }}>
                     <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>TDS</p>
-                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: '700', color: '#f57c00' }}>
-                      -₹{parseFloat(formData.tds || 0).toFixed(2)}
+                    <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: '700' }}>
+                      +₹{parseFloat(formData.tds || 0).toFixed(2)}
                     </p>
                   </div>
                   <div style={{ display: 'flex',justifyContent:'space-between', flexDirection: 'column',alignItems:'center', gap: '0.5rem' }}>
                     <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>Grand Total</p>
                     <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.5rem', fontWeight: '700', color: '#2e7d32' }}>
-                      ₹{(getTotalOrderValue(formData.orderData) + parseFloat(formData.tax || 0) + parseFloat(formData.misc || 0) + parseFloat(formData.tcs || 0) - parseFloat(formData.scheme || 0) - parseFloat(formData.discount || 0) - parseFloat(formData.tds || 0)).toFixed(2)}
+                      ₹{(getTotalOrderValue(formData.orderData) + parseFloat(formData.tax || 0) + parseFloat(formData.misc || 0) + parseFloat(formData.tcs || 0) + parseFloat(formData.tds || 0) - parseFloat(formData.scheme || 0) - parseFloat(formData.discount || 0)).toFixed(2)}
                     </p>
                   </div>
                 </div>
@@ -797,17 +895,7 @@ const OrdersTab = () => {
     );
   }
 
-  const calculateGrandTotal = (order) => {
-    return (
-      getTotalOrderValue(order.order_data) +
-      parseFloat(order.tax || 0) +
-      parseFloat(order.misc || 0) +
-      parseFloat(order.tcs || 0) -
-      parseFloat(order.scheme || 0) -
-      parseFloat(order.discount || 0) -
-      parseFloat(order.tds || 0)
-    );
-  };
+  const calculateGrandTotal = (order) => calculateOrderGrandTotal(order);
 
   const columns = [
     {
@@ -861,9 +949,20 @@ const OrdersTab = () => {
     {
       key: 'discount',
       label: 'Discount',
-      render: (order) => (
-        <span style={{ color: '#f57c00' }}>₹{parseFloat(order.discount || 0).toFixed(2)}</span>
-      )
+      render: (order) => {
+        const discountAmt = parseFloat(order.discount || 0);
+        const discountPct = getEffectiveOrderDiscountPercent(order);
+        return (
+          <span style={{ color: '#f57c00', fontWeight: discountAmt > 0 ? '600' : '400' }}>
+            -₹{discountAmt.toFixed(2)}
+            {discountPct > 0 && (
+              <span style={{ display: 'block', fontSize: '0.75rem', color: '#666' }}>
+                ({formatPercentNumber(discountPct)}%)
+              </span>
+            )}
+          </span>
+        );
+      }
     },
     {
       key: 'tcs',
@@ -873,9 +972,7 @@ const OrdersTab = () => {
     {
       key: 'tds',
       label: 'TDS',
-      render: (order) => (
-        <span style={{ color: '#f57c00' }}>₹{parseFloat(order.tds || 0).toFixed(2)}</span>
-      )
+      render: (order) => `₹${parseFloat(order.tds || 0).toFixed(2)}`
     },
     {
       key: 'grand_total',
@@ -976,15 +1073,31 @@ const OrdersTab = () => {
       {showOrderDetails && selectedOrder && (
         <div className="modal-overlay" onClick={handleCloseOrderDetails}>
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '900px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h2 style={{ margin: 0 }}>Order Details</h2>
-              <button
-                onClick={handleCloseOrderDetails}
-                className="btn btn-secondary"
-                style={{ padding: '0.5rem 1rem' }}
-              >
-                Close
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <h2 style={{ margin: 0 }}>Order Details & Bill</h2>
+              <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => exportOrderBillToPDF(
+                    selectedOrder,
+                    getDistributorName(selectedOrder.distributor_id),
+                    products
+                  )}
+                  className="btn btn-primary"
+                  style={{ padding: '0.5rem 1rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', width: 'auto' }}
+                >
+                  <Download size={16} />
+                  Download Bill PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseOrderDetails}
+                  className="btn btn-secondary"
+                  style={{ padding: '0.5rem 1rem', width: 'auto' }}
+                >
+                  Close
+                </button>
+              </div>
             </div>
 
             {/* Order Info */}
@@ -995,7 +1108,7 @@ const OrdersTab = () => {
               marginBottom: '1.5rem',
               border: '1px solid #dee2e6'
             }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem' }}>
                 <div>
                   <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>Order Date</p>
                   <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.125rem', fontWeight: '600' }}>
@@ -1095,7 +1208,9 @@ const OrdersTab = () => {
                   </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '1rem', color: '#666' }}>Discount:</span>
+                  <span style={{ fontSize: '1rem', color: '#666' }}>
+                    {formatDiscountHeading(selectedOrder.discount, getEffectiveOrderDiscountPercent(selectedOrder))}:
+                  </span>
                   <span style={{ fontSize: '1.125rem', fontWeight: '600', color: '#f57c00' }}>
                     -₹{parseFloat(selectedOrder.discount || 0).toFixed(2)}
                   </span>
@@ -1108,8 +1223,8 @@ const OrdersTab = () => {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: '1rem', color: '#666' }}>TDS:</span>
-                  <span style={{ fontSize: '1.125rem', fontWeight: '600', color: '#f57c00' }}>
-                    -₹{parseFloat(selectedOrder.tds || 0).toFixed(2)}
+                  <span style={{ fontSize: '1.125rem', fontWeight: '600' }}>
+                    +₹{parseFloat(selectedOrder.tds || 0).toFixed(2)}
                   </span>
                 </div>
                 <div style={{
@@ -1121,15 +1236,7 @@ const OrdersTab = () => {
                 }}>
                   <span style={{ fontSize: '1.25rem', fontWeight: '700' }}>Grand Total:</span>
                   <span style={{ fontSize: '1.5rem', fontWeight: '700', color: '#2e7d32' }}>
-                    ₹{(
-                      getTotalOrderValue(selectedOrder.order_data) +
-                      parseFloat(selectedOrder.tax || 0) +
-                      parseFloat(selectedOrder.misc || 0) +
-                      parseFloat(selectedOrder.tcs || 0) -
-                      parseFloat(selectedOrder.scheme || 0) -
-                      parseFloat(selectedOrder.discount || 0) -
-                      parseFloat(selectedOrder.tds || 0)
-                    ).toFixed(2)}
+                    ₹{calculateGrandTotal(selectedOrder).toFixed(2)}
                   </span>
                 </div>
               </div>

@@ -1,10 +1,25 @@
 const { Pool } = require('pg');
 
+const buildDatabaseUrl = (rawUrl) => {
+  if (!rawUrl) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (!parsed.searchParams.has('sslmode')) {
+      parsed.searchParams.set('sslmode', 'verify-full');
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+};
+
+const databaseUrl = buildDatabaseUrl(process.env.DATABASE_URL);
+
 // Support both individual env vars and DATABASE_URL
-const poolConfig = process.env.DATABASE_URL
+const poolConfig = databaseUrl
   ? {
-      connectionString: process.env.DATABASE_URL + '?sslmode=verify-full',
-      ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+      connectionString: databaseUrl,
+      ...(process.env.NODE_ENV === 'production' ? { ssl: { rejectUnauthorized: false } } : {}),
       // Optimized connection pool settings for Neon + Vercel serverless
       max: 10, // Maximum number of clients in the pool (Neon free tier: 20 connections max)
       min: 0, // Minimum number of clients (serverless: start with 0)

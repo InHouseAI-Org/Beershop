@@ -254,11 +254,13 @@ const payRecurringExpense = async (req, res) => {
 
     // Validate required fields
     if (!paymentDate || !paidFrom) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Payment date and payment source are required' });
     }
 
     // Validate payment source
     if (!['cash_balance', 'bank_balance', 'gala_balance'].includes(paidFrom)) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Invalid payment source' });
     }
 
@@ -267,6 +269,7 @@ const payRecurringExpense = async (req, res) => {
     const expenseResult = await client.query(expenseQuery, [id, organisationId]);
 
     if (expenseResult.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Recurring expense not found' });
     }
 
@@ -274,12 +277,13 @@ const payRecurringExpense = async (req, res) => {
     const paymentAmount = amount ? parseFloat(amount) : parseFloat(recurringExpense.expense_amount);
 
     if (paymentAmount <= 0) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Amount must be greater than 0' });
     }
 
     // Check if sufficient balance available
     const db = require('../models/data');
-    const orgBalances = await db.getOrganisationBalances(organisationId);
+    const orgBalances = await db.getOrganisationBalances(organisationId, client);
 
     let currentBalance = 0;
     let balanceName = '';
@@ -295,6 +299,7 @@ const payRecurringExpense = async (req, res) => {
     }
 
     if (paymentAmount > currentBalance) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: `Insufficient ${balanceName}. Available: ₹${currentBalance.toFixed(2)}, Required: ₹${paymentAmount.toFixed(2)}`
       });
@@ -341,8 +346,31 @@ const payRecurringExpense = async (req, res) => {
     ];
 
     const paymentResult = await client.query(paymentInsertQuery, paymentValues);
+    const paymentRecord = paymentResult.rows[0];
 
-    // Deduct from organization balance
+    // Record balance_transaction entry so Balance Ledger stays in sync
+    await client.query(
+      `INSERT INTO balance_transactions (
+        organisation_id, transaction_type, account,
+        debit_amount, credit_amount, transaction_date,
+        description, notes, reference_id, reference_table, created_by_username
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        organisationId,
+        'recurring_expense',
+        paidFrom,
+        paymentAmount,
+        0,
+        paymentDate,
+        `Recurring expense: ${recurringExpense.expense_name}`,
+        notes || null,
+        paymentRecord.id,
+        'recurring_expense_payments',
+        req.user.username
+      ]
+    );
+
+    // Deduct from organization balance atomically within transaction
     const balanceUpdate = {};
     if (paidFrom === 'cash_balance') {
       balanceUpdate.cashBalance = -paymentAmount;
@@ -351,35 +379,38 @@ const payRecurringExpense = async (req, res) => {
     } else if (paidFrom === 'gala_balance') {
       balanceUpdate.galaBalance = -paymentAmount;
     }
-    await db.incrementOrganisationBalances(organisationId, balanceUpdate);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdate, client);
 
-    // Calculate next due date
-    let nextDueDate = new Date(paymentDate);
+    // Calculate next due date in UTC-safe calendar arithmetic
+    const [pYear, pMonth, pDay] = paymentDate.split('T')[0].split('-').map(Number);
+    const nextDueDate = new Date(Date.UTC(pYear, pMonth - 1, pDay));
     switch (recurringExpense.recurrence_type) {
       case 'weekly':
-        nextDueDate.setDate(nextDueDate.getDate() + (7 * recurringExpense.recurrence_frequency));
+        nextDueDate.setUTCDate(nextDueDate.getUTCDate() + (7 * recurringExpense.recurrence_frequency));
         break;
       case 'monthly':
-        nextDueDate.setMonth(nextDueDate.getMonth() + recurringExpense.recurrence_frequency);
+        nextDueDate.setUTCMonth(nextDueDate.getUTCMonth() + recurringExpense.recurrence_frequency);
         break;
       case 'yearly':
-        nextDueDate.setFullYear(nextDueDate.getFullYear() + recurringExpense.recurrence_frequency);
+        nextDueDate.setUTCFullYear(nextDueDate.getUTCFullYear() + recurringExpense.recurrence_frequency);
         break;
     }
+
+    const nextDueDateStr = nextDueDate.toISOString().split('T')[0];
 
     // Update next due date
     await client.query(
       `UPDATE recurring_expenses SET next_due_date = $1 WHERE id = $2`,
-      [nextDueDate.toISOString().split('T')[0], id]
+      [nextDueDateStr, id]
     );
 
     await client.query('COMMIT');
 
     res.status(201).json({
       message: 'Payment recorded successfully',
-      payment: paymentResult.rows[0],
+      payment: paymentRecord,
       expense: createdExpense,
-      nextDueDate: nextDueDate.toISOString().split('T')[0],
+      nextDueDate: nextDueDateStr,
       newBalance: currentBalance - paymentAmount
     });
   } catch (error) {

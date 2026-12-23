@@ -34,16 +34,19 @@ const createMiscellaneousIncome = async (req, res) => {
 
     // Validation
     if (!name || !amount || !account) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Name, amount, and account are required' });
     }
 
     const validAccounts = ['cash_balance', 'bank_balance', 'gala_balance'];
     if (!validAccounts.includes(account)) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Invalid account type' });
     }
 
     const incomeAmount = parseFloat(amount);
     if (incomeAmount <= 0) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Amount must be greater than 0' });
     }
 
@@ -59,7 +62,7 @@ const createMiscellaneousIncome = async (req, res) => {
       transactionDate: transactionDate || new Date(),
       createdBy,
       createdByUsername: req.user.username
-    });
+    }, client);
 
     const incomeDate = transactionDate || new Date().toISOString().split('T')[0];
 
@@ -96,7 +99,7 @@ const createMiscellaneousIncome = async (req, res) => {
       balanceUpdates.galaBalance = incomeAmount;
     }
 
-    await db.incrementOrganisationBalances(organisationId, balanceUpdates);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdates, client);
 
     await client.query('COMMIT');
     res.status(201).json(newIncome);
@@ -121,13 +124,15 @@ const deleteMiscellaneousIncome = async (req, res) => {
     const organisationId = req.user.organisationId;
 
     // Get the income record to verify it exists and belongs to this organisation
-    const income = await db.getMiscellaneousIncomeById(id);
+    const income = await db.getMiscellaneousIncomeById(id, client);
 
     if (!income) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Income record not found' });
     }
 
     if (income.organisation_id !== organisationId) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Access denied' });
     }
 
@@ -150,10 +155,10 @@ const deleteMiscellaneousIncome = async (req, res) => {
       balanceUpdates.galaBalance = -amount;
     }
 
-    await db.incrementOrganisationBalances(organisationId, balanceUpdates);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdates, client);
 
     // Delete the income record
-    await db.deleteMiscellaneousIncome(id);
+    await db.deleteMiscellaneousIncome(id, client);
 
     await client.query('COMMIT');
     res.json({ message: 'Income record deleted successfully' });

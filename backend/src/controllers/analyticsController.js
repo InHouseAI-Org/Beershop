@@ -193,8 +193,10 @@ const getMonthlyAnalytics = async (req, res) => {
 
     // Track running outstanding for each credit holder
     const runningOutstandingByHolder = {};
+    const holderHasActivityInMonth = {};
     creditHolders.forEach(holder => {
       runningOutstandingByHolder[holder.id] = 0;
+      holderHasActivityInMonth[holder.id] = new Set();
     });
 
     // Process credit history chronologically for each credit holder
@@ -207,31 +209,28 @@ const getMonthlyAnalytics = async (req, res) => {
         if (entry.transaction_type === 'given') {
           runningOutstandingByHolder[holderId] += parseFloat(entry.amount_collected || 0);
         } else if (entry.transaction_type === 'collected') {
-          runningOutstandingByHolder[holderId] -= parseFloat(entry.amount_collected || 0);
+          runningOutstandingByHolder[holderId] = Math.max(0, runningOutstandingByHolder[holderId] - parseFloat(entry.amount_collected || 0));
         }
         // Update the month's ending outstanding for this holder
-        creditHolderOutstandingMap[holderId].data[month] = Math.max(0, runningOutstandingByHolder[holderId]);
+        creditHolderOutstandingMap[holderId].data[month] = runningOutstandingByHolder[holderId];
+        holderHasActivityInMonth[holderId].add(month);
       }
     });
 
-    // Forward-fill outstanding amounts for each credit holder
+    // Forward-fill outstanding amounts ONLY for months where a holder had no activity
+    const lastKnownByHolder = {};
+    creditHolders.forEach(holder => {
+      lastKnownByHolder[holder.id] = 0;
+    });
+
     const creditOutstanding = months.map(month => {
       const monthData = { month };
       Object.keys(creditHolderOutstandingMap).forEach(holderId => {
         const holder = creditHolderOutstandingMap[holderId];
-        // Find the last known outstanding for this month or earlier
-        let outstanding = holder.data[month];
-        if (outstanding === 0) {
-          // Forward fill from previous month
-          const monthIndex = months.indexOf(month);
-          for (let i = monthIndex - 1; i >= 0; i--) {
-            if (holder.data[months[i]] !== 0) {
-              outstanding = holder.data[months[i]];
-              break;
-            }
-          }
+        if (holderHasActivityInMonth[holderId].has(month)) {
+          lastKnownByHolder[holderId] = holder.data[month];
         }
-        monthData[holder.name] = Math.round(outstanding);
+        monthData[holder.name] = Math.round(lastKnownByHolder[holderId]);
       });
       return monthData;
     });

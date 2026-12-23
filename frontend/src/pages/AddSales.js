@@ -683,7 +683,7 @@ const AddSales = () => {
               max={new Date().toISOString().split('T')[0]}
               style={{
                 fontSize: '1.25rem',
-                widows: '100%',
+                width: '100%',
                 overflow: 'hidden',
                 borderColor: dateError ? '#dc3545' : '#e0e0e0',
                 borderWidth: dateError ? '3px' : '2px'
@@ -1447,7 +1447,7 @@ const AddSales = () => {
             <div style={{ padding: '1rem', backgroundColor: '#e3f2fd', borderRadius: '8px', border: '2px solid #2196f3' }}>
               <div style={{ fontSize: '0.875rem', color: '#1565c0', marginBottom: '0.25rem' }}>Cash Sales | नकद बिक्री</div>
               <div style={{ fontSize: '1.5rem', fontWeight: '700', color: '#0d47a1' }}>
-                ₹{Math.max(0,calculateTotals().cashSales.toFixed(2))}
+                ₹{Math.max(0, calculateTotals().cashSales).toFixed(2)}
               </div>
             </div>
           </div>
@@ -1457,7 +1457,7 @@ const AddSales = () => {
               Cash Collected | नकद एकत्रित
             </div>
             <div style={{ fontSize: '2rem', fontWeight: '700', color: '#e65100' }}>
-              ₹{Math.max(0,calculateTotals().cashCollected.toFixed(2))}
+              ₹{Math.max(0, calculateTotals().cashCollected).toFixed(2)}
             </div>
           </div>
 
@@ -1605,7 +1605,7 @@ const AddSales = () => {
               <div style={{ padding: '1rem', backgroundColor: '#e8f5e9', borderRadius: '8px', border: '2px solid #4caf50' }}>
                 <div style={{ fontSize: '0.875rem', color: '#2e7d32', marginBottom: '0.25rem' }}>Cash Sales | नकद बिक्री</div>
                 <div style={{ fontSize: '1.5rem', fontWeight: '700', color: '#1b5e20' }}>
-                  ₹{Math.max(0, calculateTotals().cashSales.toFixed(2))}
+                  ₹{Math.max(0, calculateTotals().cashSales).toFixed(2)}
                 </div>
               </div>
               <div style={{ padding: '1rem', backgroundColor: '#e3f2fd', borderRadius: '8px', border: '2px solid #2196f3' }}>

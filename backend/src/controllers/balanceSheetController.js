@@ -22,9 +22,9 @@ const getBalanceSheet = async (req, res) => {
     const balances = balancesResult.rows[0] || { cash_balance: 0, bank_balance: 0, gala_balance: 0 };
 
     // Get inventory value (sum of all inventory items: qty * buy_price)
-    // Use buy_price if available, otherwise fall back to average_buy_price
+    // Use buy_price if > 0, otherwise fall back to average_buy_price
     const inventoryQuery = `
-      SELECT COALESCE(SUM(i.qty * COALESCE(p.buy_price, p.average_buy_price, 0)), 0) as inventory_value
+      SELECT COALESCE(SUM(i.qty * COALESCE(NULLIF(p.buy_price, 0), p.average_buy_price, 0)), 0) as inventory_value
       FROM inventory i
       JOIN products p ON i.product_id = p.id
       WHERE i.organisation_id = $1
@@ -71,44 +71,14 @@ const getBalanceSheet = async (req, res) => {
     const distributorsResult = await client.query(distributorsQuery, [organisationId]);
     const amountPayable = parseFloat(distributorsResult.rows[0].amount_payable || 0);
 
-    // Get recurring expenses for current month
-    const currentDate = new Date();
-    const monthStart = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
-    const monthEnd = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0);
-
-    const monthlyRecurringQuery = `
-      SELECT COALESCE(SUM(re.expense_amount), 0) as monthly_recurring
-      FROM recurring_expenses re
-      WHERE re.organisation_id = $1
-        AND re.is_active = true
-        AND re.next_due_date >= $2
-        AND re.next_due_date <= $3
-    `;
-    const monthlyRecurringResult = await client.query(monthlyRecurringQuery, [
-      organisationId,
-      monthStart.toISOString().split('T')[0],
-      monthEnd.toISOString().split('T')[0]
-    ]);
-    const monthlyRecurring = parseFloat(monthlyRecurringResult.rows[0].monthly_recurring || 0);
-
-    // Get recurring expenses for REMAINING financial year (TODAY to March 31st)
+    // Get recurring expenses for current month and remaining financial year without overlap
     // Financial year in India: April 1st to March 31st
     const today = new Date();
+    const monthEndUtc = new Date(Date.UTC(today.getFullYear(), today.getMonth() + 1, 0));
+    const fyEndYear = today.getMonth() >= 3 ? today.getFullYear() + 1 : today.getFullYear();
+    const fyEndUtc = new Date(Date.UTC(fyEndYear, 2, 31));
 
-    // Calculate the end of current financial year (March 31st)
-    const fyEnd = new Date(
-      today.getMonth() >= 3 ? today.getFullYear() + 1 : today.getFullYear(),
-      2, // March (0-indexed)
-      31
-    );
-
-    // Calculate remaining days in financial year
-    const remainingDays = Math.ceil((fyEnd - today) / (1000 * 60 * 60 * 24));
-    const remainingWeeks = remainingDays / 7;
-    const remainingMonths = remainingDays / 30.44; // Average days per month
-
-    // Calculate recurring expenses for REMAINING financial year
-    const yearlyRecurringQuery = `
+    const recurringQuery = `
       SELECT
         re.expense_amount,
         re.recurrence_type,
@@ -118,51 +88,47 @@ const getBalanceSheet = async (req, res) => {
       WHERE re.organisation_id = $1
         AND re.is_active = true
     `;
-    const yearlyRecurringResult = await client.query(yearlyRecurringQuery, [organisationId]);
+    const recurringResult = await client.query(recurringQuery, [organisationId]);
 
+    const parseUtcDate = (val) => {
+      if (val instanceof Date) {
+        return new Date(Date.UTC(val.getFullYear(), val.getMonth(), val.getDate()));
+      }
+      const [y, m, d] = String(val).split('T')[0].split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d));
+    };
+
+    let monthlyRecurring = 0;
     let yearlyRecurring = 0;
-    yearlyRecurringResult.rows.forEach(expense => {
-      const amount = parseFloat(expense.expense_amount);
-      const frequency = parseInt(expense.recurrence_frequency);
-      const nextDueDate = expense.next_due_date ? new Date(expense.next_due_date) : null;
-      let occurrencesInRemainingPeriod = 0;
 
-      // Skip if next_due_date is after FY end (expense is for next FY)
-      if (nextDueDate && nextDueDate > fyEnd) {
-        return; // Skip this expense
-      }
+    recurringResult.rows.forEach(expense => {
+      const amount = parseFloat(expense.expense_amount || 0);
+      const frequency = Math.max(1, parseInt(expense.recurrence_frequency || 1, 10));
+      if (!expense.next_due_date || amount <= 0) return;
 
-      // Skip if next_due_date is null (no due date set)
-      if (!nextDueDate) {
-        return; // Skip this expense
-      }
+      let occ = parseUtcDate(expense.next_due_date);
+      let iterations = 0;
 
-      // Calculate remaining period from next_due_date to FY end
-      const remainingDaysFromDue = Math.max(0, Math.ceil((fyEnd - nextDueDate) / (1000 * 60 * 60 * 24)));
-      const remainingWeeksFromDue = remainingDaysFromDue / 7;
-      const remainingMonthsFromDue = remainingDaysFromDue / 30.44;
-
-      // Only calculate if next_due_date is today or before FY end
-      if (nextDueDate <= fyEnd) {
-        switch (expense.recurrence_type) {
-          case 'weekly':
-            // How many times will this expense occur from next_due_date to FY end?
-            // First occurrence is the next_due_date itself, then calculate additional occurrences
-            occurrencesInRemainingPeriod = 1 + Math.floor(remainingWeeksFromDue / frequency);
-            break;
-          case 'monthly':
-            // How many times will this expense occur from next_due_date to FY end?
-            occurrencesInRemainingPeriod = 1 + Math.floor(remainingMonthsFromDue / frequency);
-            break;
-          case 'yearly':
-            // Will this yearly expense occur again in the remaining period?
-            // First occurrence is the next_due_date, check if there's another occurrence
-            occurrencesInRemainingPeriod = 1 + (remainingMonthsFromDue >= (frequency * 12) ? 1 : 0);
-            break;
+      while (occ <= fyEndUtc && iterations < 500) {
+        if (occ <= monthEndUtc) {
+          // Due in current month (or overdue unpaid from earlier)
+          monthlyRecurring += amount;
+        } else {
+          // Due in remaining months of financial year after current month
+          yearlyRecurring += amount;
         }
-      }
 
-      yearlyRecurring += amount * occurrencesInRemainingPeriod;
+        if (expense.recurrence_type === 'weekly') {
+          occ.setUTCDate(occ.getUTCDate() + (7 * frequency));
+        } else if (expense.recurrence_type === 'monthly') {
+          occ.setUTCMonth(occ.getUTCMonth() + frequency);
+        } else if (expense.recurrence_type === 'yearly') {
+          occ.setUTCFullYear(occ.getUTCFullYear() + frequency);
+        } else {
+          break;
+        }
+        iterations++;
+      }
     });
 
     // Calculate totals

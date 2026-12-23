@@ -1,6 +1,37 @@
 const bcrypt = require('bcryptjs');
 const pool = require('../config/database');
 
+let ordersDiscountPercentColumnChecked = false;
+let ordersHasDiscountPercentColumn = false;
+
+const ensureOrdersDiscountPercentColumn = async () => {
+  if (ordersDiscountPercentColumnChecked) {
+    return ordersHasDiscountPercentColumn;
+  }
+  try {
+    const colCheck = await pool.query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'discount_percent'`
+    );
+    if (colCheck.rows && colCheck.rows.length > 0) {
+      ordersHasDiscountPercentColumn = true;
+      ordersDiscountPercentColumnChecked = true;
+      return true;
+    }
+    await pool.query(
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_percent DECIMAL(7, 2) DEFAULT 0`
+    );
+    ordersHasDiscountPercentColumn = true;
+    ordersDiscountPercentColumnChecked = true;
+    return true;
+  } catch (err) {
+    console.warn('Could not verify/add discount_percent column on orders:', err.message);
+    ordersHasDiscountPercentColumn = false;
+    ordersDiscountPercentColumnChecked = true;
+    return false;
+  }
+};
+
 const dataHelpers = {
   // ==================== SUPER ADMIN ====================
   getSuperAdmin: async () => {
@@ -247,8 +278,8 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getProductById: async (id) => {
-    const result = await pool.query('SELECT * FROM products WHERE id = $1', [id]);
+  getProductById: async (id, dbClient = pool) => {
+    const result = await dbClient.query('SELECT * FROM products WHERE id = $1', [id]);
     return result.rows[0];
   },
 
@@ -316,39 +347,46 @@ const dataHelpers = {
     return result.rowCount > 0;
   },
 
-  updateProductAverageBuyPrice: async (productId, newBuyPrice, quantity) => {
+  updateProductAverageBuyPrice: async (productId, newBuyPrice, quantity, dbClient = pool) => {
     // Get current product data
-    const product = await pool.query('SELECT average_buy_price FROM products WHERE id = $1', [productId]);
+    const product = await dbClient.query(
+      'SELECT average_buy_price, buy_price, organisation_id FROM products WHERE id = $1',
+      [productId]
+    );
 
     if (product.rows.length === 0) {
       return null;
     }
 
-    const currentAvgPrice = parseFloat(product.rows[0].average_buy_price || 0);
-
-    // Get total quantity ordered so far for this product
-    const orderStats = await pool.query(
-      `SELECT COALESCE(SUM((item->>'qty')::numeric), 0) as total_quantity
+    // Calculate exact weighted average across all orders for this product
+    // (avoids double-counting when called after createOrder / updateOrder)
+    const orderStats = await dbClient.query(
+      `SELECT
+         COALESCE(SUM((item->>'qty')::numeric), 0) as total_quantity,
+         COALESCE(SUM(
+           COALESCE(
+             NULLIF(item->>'total', '')::numeric,
+             (item->>'qty')::numeric * COALESCE(NULLIF(item->>'buy_price', '')::numeric, 0)
+           )
+         ), 0) as total_cost
        FROM orders, jsonb_array_elements(order_data) as item
-       WHERE organisation_id = (SELECT organisation_id FROM products WHERE id = $1)
-       AND (item->>'product_id')::uuid = $1`,
-      [productId]
+       WHERE organisation_id = $1
+         AND (item->>'product_id')::uuid = $2`,
+      [product.rows[0].organisation_id, productId]
     );
 
-    const previousTotalQuantity = parseInt(orderStats.rows[0].total_quantity || 0);
-    const newTotalQuantity = previousTotalQuantity + quantity;
+    const totalQuantity = parseFloat(orderStats.rows[0].total_quantity || 0);
+    const totalCost = parseFloat(orderStats.rows[0].total_cost || 0);
 
-    // Calculate new average: (old_avg * old_qty + new_price * new_qty) / total_qty
     let newAvgPrice;
-    if (previousTotalQuantity === 0) {
-      // First order for this product
-      newAvgPrice = newBuyPrice;
+    if (totalQuantity > 0) {
+      newAvgPrice = totalCost / totalQuantity;
     } else {
-      newAvgPrice = ((currentAvgPrice * previousTotalQuantity) + (newBuyPrice * quantity)) / newTotalQuantity;
+      newAvgPrice = parseFloat(product.rows[0].buy_price || newBuyPrice || 0);
     }
 
-    // Update the product with new average
-    const result = await pool.query(
+    // Update the product with recalculated average
+    const result = await dbClient.query(
       'UPDATE products SET average_buy_price = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
       [newAvgPrice, productId]
     );
@@ -417,9 +455,9 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  decrementInventory: async (organisationId, productId, qty) => {
+  decrementInventory: async (organisationId, productId, qty, dbClient = pool) => {
     // First check current inventory
-    const currentInventory = await pool.query(
+    const currentInventory = await dbClient.query(
       `SELECT qty FROM inventory WHERE organisation_id = $1 AND product_id = $2`,
       [organisationId, productId]
     );
@@ -433,7 +471,7 @@ const dataHelpers = {
 
     if (currentQty < decrementQty) {
       // Get product name for better error message
-      const productResult = await pool.query(
+      const productResult = await dbClient.query(
         `SELECT product_name FROM products WHERE id = $1`,
         [productId]
       );
@@ -442,7 +480,7 @@ const dataHelpers = {
       throw new Error(`Insufficient inventory for ${productName}. Available: ${currentQty}, Required: ${decrementQty}`);
     }
 
-    const result = await pool.query(
+    const result = await dbClient.query(
       `UPDATE inventory
        SET qty = qty - $1, updated_at = CURRENT_TIMESTAMP
        WHERE organisation_id = $2 AND product_id = $3
@@ -452,8 +490,8 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  incrementInventory: async (organisationId, productId, qty) => {
-    const result = await pool.query(
+  incrementInventory: async (organisationId, productId, qty, dbClient = pool) => {
+    const result = await dbClient.query(
       `UPDATE inventory
        SET qty = qty + $1, updated_at = CURRENT_TIMESTAMP
        WHERE organisation_id = $2 AND product_id = $3
@@ -472,8 +510,8 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getCreditHolderById: async (id) => {
-    const result = await pool.query('SELECT * FROM credit_holders WHERE id = $1', [id]);
+  getCreditHolderById: async (id, dbClient = pool) => {
+    const result = await dbClient.query('SELECT * FROM credit_holders WHERE id = $1', [id]);
     return result.rows[0];
   },
 
@@ -493,7 +531,7 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  updateCreditHolder: async (id, updates) => {
+  updateCreditHolder: async (id, updates, dbClient = pool) => {
     const fields = [];
     const values = [];
     let paramCount = 1;
@@ -518,7 +556,7 @@ const dataHelpers = {
     fields.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(id);
 
-    const result = await pool.query(
+    const result = await dbClient.query(
       `UPDATE credit_holders SET ${fields.join(', ')} WHERE id = $${paramCount} RETURNING *`,
       values
     );
@@ -531,8 +569,8 @@ const dataHelpers = {
     return result.rowCount > 0;
   },
 
-  incrementCreditHolderOutstanding: async (creditHolderId, amount) => {
-    const result = await pool.query(
+  incrementCreditHolderOutstanding: async (creditHolderId, amount, dbClient = pool) => {
+    const result = await dbClient.query(
       `UPDATE credit_holders
        SET amount_payable = amount_payable + $1, updated_at = CURRENT_TIMESTAMP
        WHERE id = $2
@@ -542,8 +580,8 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  decrementCreditHolderOutstanding: async (creditHolderId, amount) => {
-    const result = await pool.query(
+  decrementCreditHolderOutstanding: async (creditHolderId, amount, dbClient = pool) => {
+    const result = await dbClient.query(
       `UPDATE credit_holders
        SET amount_payable = GREATEST(0, amount_payable - $1), updated_at = CURRENT_TIMESTAMP
        WHERE id = $2
@@ -562,8 +600,8 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getDistributorById: async (id) => {
-    const result = await pool.query('SELECT * FROM distributors WHERE id = $1', [id]);
+  getDistributorById: async (id, dbClient = pool) => {
+    const result = await dbClient.query('SELECT * FROM distributors WHERE id = $1', [id]);
     return result.rows[0];
   },
 
@@ -641,8 +679,8 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getSaleById: async (id) => {
-    const result = await pool.query('SELECT * FROM sales WHERE id = $1', [id]);
+  getSaleById: async (id, dbClient = pool) => {
+    const result = await dbClient.query('SELECT * FROM sales WHERE id = $1', [id]);
     return result.rows[0];
   },
 
@@ -693,7 +731,7 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  updateSale: async (id, updates) => {
+  updateSale: async (id, updates, dbClient = pool) => {
     const fields = [];
     const values = [];
     let paramCount = 1;
@@ -743,7 +781,7 @@ const dataHelpers = {
     fields.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(id);
 
-    const result = await pool.query(
+    const result = await dbClient.query(
       `UPDATE sales SET ${fields.join(', ')} WHERE id = $${paramCount} RETURNING *`,
       values
     );
@@ -751,8 +789,8 @@ const dataHelpers = {
     return result.rows[0] || null;
   },
 
-  deleteSale: async (id) => {
-    const result = await pool.query('DELETE FROM sales WHERE id = $1 RETURNING id', [id]);
+  deleteSale: async (id, dbClient = pool) => {
+    const result = await dbClient.query('DELETE FROM sales WHERE id = $1 RETURNING id', [id]);
     return result.rowCount > 0;
   },
 
@@ -769,13 +807,39 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getOrderById: async (id) => {
-    const result = await pool.query('SELECT * FROM orders WHERE id = $1', [id]);
+  getOrderById: async (id, dbClient = pool) => {
+    const result = await dbClient.query('SELECT * FROM orders WHERE id = $1', [id]);
     return result.rows[0];
   },
 
-  createOrder: async (orderData) => {
-    const result = await pool.query(
+  createOrder: async (orderData, dbClient = pool) => {
+    const hasDiscountPercentCol = await ensureOrdersDiscountPercentColumn();
+    if (hasDiscountPercentCol) {
+      const result = await dbClient.query(
+        `INSERT INTO orders (organisation_id, distributor_id, order_date, bill_number, order_data, tax, misc, discount, discount_percent, scheme, tcs, tds, payment_outstanding_date, remarks)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         RETURNING *`,
+        [
+          orderData.organisationId,
+          orderData.distributorId,
+          orderData.orderDate || new Date(),
+          orderData.billNumber, // Bill number is now required
+          orderData.orderData ? JSON.stringify(orderData.orderData) : null,
+          orderData.tax || 0,
+          orderData.misc || 0,
+          orderData.discount || 0,
+          orderData.discountPercent || 0,
+          orderData.scheme || 0,
+          orderData.tcs || 0,
+          orderData.tds || 0,
+          orderData.paymentOutstandingDate || null,
+          orderData.remarks || ''
+        ]
+      );
+      return result.rows[0];
+    }
+
+    const result = await dbClient.query(
       `INSERT INTO orders (organisation_id, distributor_id, order_date, bill_number, order_data, tax, misc, discount, scheme, tcs, tds, payment_outstanding_date, remarks)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        RETURNING *`,
@@ -798,7 +862,8 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  updateOrder: async (id, updates) => {
+  updateOrder: async (id, updates, dbClient = pool) => {
+    const hasDiscountPercentCol = await ensureOrdersDiscountPercentColumn();
     const fields = [];
     const values = [];
     let paramCount = 1;
@@ -810,6 +875,7 @@ const dataHelpers = {
       tax: 'tax',
       misc: 'misc',
       discount: 'discount',
+      ...(hasDiscountPercentCol ? { discountPercent: 'discount_percent' } : {}),
       scheme: 'scheme',
       tcs: 'tcs',
       tds: 'tds',
@@ -834,7 +900,7 @@ const dataHelpers = {
     fields.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(id);
 
-    const result = await pool.query(
+    const result = await dbClient.query(
       `UPDATE orders SET ${fields.join(', ')} WHERE id = $${paramCount} RETURNING *`,
       values
     );
@@ -842,14 +908,14 @@ const dataHelpers = {
     return result.rows[0] || null;
   },
 
-  deleteOrder: async (id) => {
-    const result = await pool.query('DELETE FROM orders WHERE id = $1 RETURNING id', [id]);
+  deleteOrder: async (id, dbClient = pool) => {
+    const result = await dbClient.query('DELETE FROM orders WHERE id = $1 RETURNING id', [id]);
     return result.rowCount > 0;
   },
 
   // ==================== CREDIT COLLECTION HISTORY ====================
-  createCreditCollectionHistory: async (historyData) => {
-    const result = await pool.query(
+  createCreditCollectionHistory: async (historyData, dbClient = pool) => {
+    const result = await dbClient.query(
       `INSERT INTO credit_collection_history (
         organisation_id, credit_holder_id, amount_collected,
         previous_outstanding, new_outstanding, collected_by, notes,
@@ -968,8 +1034,8 @@ const dataHelpers = {
   },
 
   // ==================== BALANCES ====================
-  createBalance: async (balanceData) => {
-    const result = await pool.query(
+  createBalance: async (balanceData, dbClient = pool) => {
+    const result = await dbClient.query(
       `INSERT INTO balances (
         organisation_id, sales_id, date,
         cash_balance, bank_balance, gala_balance
@@ -1005,16 +1071,16 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getBalanceBySalesId: async (salesId) => {
-    const result = await pool.query(
+  getBalanceBySalesId: async (salesId, dbClient = pool) => {
+    const result = await dbClient.query(
       `SELECT * FROM balances WHERE sales_id = $1`,
       [salesId]
     );
     return result.rows[0];
   },
 
-  getOrganisationBalances: async (organisationId) => {
-    const result = await pool.query(
+  getOrganisationBalances: async (organisationId, dbClient = pool) => {
+    const result = await dbClient.query(
       `SELECT cash_balance, bank_balance, gala_balance,
               cash_opening_balance, bank_opening_balance, gala_opening_balance
        FROM organisations
@@ -1024,7 +1090,7 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  updateOrganisationBalances: async (organisationId, balances) => {
+  updateOrganisationBalances: async (organisationId, balances, dbClient = pool) => {
     const fields = [];
     const values = [];
     let paramCount = 1;
@@ -1052,7 +1118,7 @@ const dataHelpers = {
     fields.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(organisationId);
 
-    const result = await pool.query(
+    const result = await dbClient.query(
       `UPDATE organisations SET ${fields.join(', ')} WHERE id = $${paramCount} RETURNING *`,
       values
     );
@@ -1060,7 +1126,7 @@ const dataHelpers = {
     return result.rows[0] || null;
   },
 
-  incrementOrganisationBalances: async (organisationId, balances) => {
+  incrementOrganisationBalances: async (organisationId, balances, dbClient = pool) => {
     const fields = [];
     const values = [];
     let paramCount = 1;
@@ -1088,7 +1154,7 @@ const dataHelpers = {
     fields.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(organisationId);
 
-    const result = await pool.query(
+    const result = await dbClient.query(
       `UPDATE organisations SET ${fields.join(', ')} WHERE id = $${paramCount} RETURNING *`,
       values
     );
@@ -1097,8 +1163,8 @@ const dataHelpers = {
   },
 
   // ==================== EXPENSES ====================
-  createExpense: async (expenseData) => {
-    const result = await pool.query(
+  createExpense: async (expenseData, dbClient = pool) => {
+    const result = await dbClient.query(
       `INSERT INTO expenses (
         organisation_id, expense_name, description,
         expense_from, expense_amount, date
@@ -1126,15 +1192,15 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getExpenseById: async (id) => {
-    const result = await pool.query(
+  getExpenseById: async (id, dbClient = pool) => {
+    const result = await dbClient.query(
       `SELECT * FROM expenses WHERE id = $1`,
       [id]
     );
     return result.rows[0];
   },
 
-  updateExpense: async (id, updates) => {
+  updateExpense: async (id, updates, dbClient = pool) => {
     const fields = [];
     const values = [];
     let paramCount = 1;
@@ -1160,7 +1226,7 @@ const dataHelpers = {
     fields.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(id);
 
-    const result = await pool.query(
+    const result = await dbClient.query(
       `UPDATE expenses SET ${fields.join(', ')} WHERE id = $${paramCount} RETURNING *`,
       values
     );
@@ -1168,8 +1234,8 @@ const dataHelpers = {
     return result.rows[0] || null;
   },
 
-  deleteExpense: async (id) => {
-    const result = await pool.query(
+  deleteExpense: async (id, dbClient = pool) => {
+    const result = await dbClient.query(
       `DELETE FROM expenses WHERE id = $1 RETURNING id`,
       [id]
     );
@@ -1190,13 +1256,13 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getBalanceTransferById: async (id) => {
-    const result = await pool.query('SELECT * FROM balance_transfers WHERE id = $1', [id]);
+  getBalanceTransferById: async (id, dbClient = pool) => {
+    const result = await dbClient.query('SELECT * FROM balance_transfers WHERE id = $1', [id]);
     return result.rows[0];
   },
 
-  createBalanceTransfer: async (transferData) => {
-    const result = await pool.query(
+  createBalanceTransfer: async (transferData, dbClient = pool) => {
+    const result = await dbClient.query(
       `INSERT INTO balance_transfers (organisation_id, name, description, amount, from_account, to_account, transaction_date, created_by, created_by_username)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
@@ -1215,8 +1281,8 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  deleteBalanceTransfer: async (id) => {
-    const result = await pool.query(
+  deleteBalanceTransfer: async (id, dbClient = pool) => {
+    const result = await dbClient.query(
       `DELETE FROM balance_transfers WHERE id = $1 RETURNING *`,
       [id]
     );
@@ -1224,8 +1290,8 @@ const dataHelpers = {
   },
 
   // ==================== DAILY EXPENSES ====================
-  createDailyExpense: async (expenseData) => {
-    const result = await pool.query(
+  createDailyExpense: async (expenseData, dbClient = pool) => {
+    const result = await dbClient.query(
       `INSERT INTO daily_expenses (organisation_id, sale_id, name, description, amount, expense_date)
        VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *`,
@@ -1241,8 +1307,8 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  getDailyExpensesBySaleId: async (saleId) => {
-    const result = await pool.query(
+  getDailyExpensesBySaleId: async (saleId, dbClient = pool) => {
+    const result = await dbClient.query(
       `SELECT * FROM daily_expenses WHERE sale_id = $1 ORDER BY created_at`,
       [saleId]
     );
@@ -1257,8 +1323,8 @@ const dataHelpers = {
     return result.rows;
   },
 
-  deleteDailyExpense: async (id) => {
-    const result = await pool.query(
+  deleteDailyExpense: async (id, dbClient = pool) => {
+    const result = await dbClient.query(
       `DELETE FROM daily_expenses WHERE id = $1 RETURNING *`,
       [id]
     );
@@ -1279,13 +1345,13 @@ const dataHelpers = {
     return result.rows;
   },
 
-  getMiscellaneousIncomeById: async (id) => {
-    const result = await pool.query('SELECT * FROM miscellaneous_income WHERE id = $1', [id]);
+  getMiscellaneousIncomeById: async (id, dbClient = pool) => {
+    const result = await dbClient.query('SELECT * FROM miscellaneous_income WHERE id = $1', [id]);
     return result.rows[0];
   },
 
-  createMiscellaneousIncome: async (incomeData) => {
-    const result = await pool.query(
+  createMiscellaneousIncome: async (incomeData, dbClient = pool) => {
+    const result = await dbClient.query(
       `INSERT INTO miscellaneous_income (organisation_id, name, description, amount, account, transaction_date, created_by, created_by_username)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
@@ -1303,8 +1369,8 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  deleteMiscellaneousIncome: async (id) => {
-    const result = await pool.query(
+  deleteMiscellaneousIncome: async (id, dbClient = pool) => {
+    const result = await dbClient.query(
       `DELETE FROM miscellaneous_income WHERE id = $1 RETURNING *`,
       [id]
     );

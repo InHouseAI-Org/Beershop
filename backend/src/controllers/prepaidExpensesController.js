@@ -82,28 +82,39 @@ const createPrepaidExpense = async (req, res) => {
       });
     }
 
-    // Calculate coverage dates based on the next_due_date from recurring expense
-    // This ensures alignment with the actual expense cycle
-    const nextDueDate = recurringExpense.next_due_date ? new Date(recurringExpense.next_due_date) : new Date(paymentDate);
+    // Calculate coverage dates in UTC-safe calendar arithmetic based on next_due_date
+    const parseUtcDate = (val) => {
+      if (val instanceof Date) {
+        return new Date(Date.UTC(val.getFullYear(), val.getMonth(), val.getDate()));
+      }
+      const [y, m, d] = String(val).split('T')[0].split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d));
+    };
 
-    const coverageStartDate = new Date(nextDueDate);
-    const coverageEndDate = new Date(coverageStartDate);
+    const coverageStartDate = recurringExpense.next_due_date
+      ? parseUtcDate(recurringExpense.next_due_date)
+      : parseUtcDate(paymentDate);
+    const coverageEndDate = new Date(coverageStartDate.getTime());
 
     // Calculate end date based on recurrence
     const frequency = parseInt(recurringExpense.recurrence_frequency);
 
     if (periodType === 'weeks') {
-      coverageEndDate.setDate(coverageEndDate.getDate() + (advancePeriods * frequency * 7) - 1);
+      coverageEndDate.setUTCDate(coverageEndDate.getUTCDate() + (advancePeriods * frequency * 7) - 1);
     } else if (periodType === 'months') {
-      coverageEndDate.setMonth(coverageEndDate.getMonth() + (advancePeriods * frequency));
-      coverageEndDate.setDate(coverageEndDate.getDate() - 1);
+      coverageEndDate.setUTCMonth(coverageEndDate.getUTCMonth() + (advancePeriods * frequency));
+      coverageEndDate.setUTCDate(coverageEndDate.getUTCDate() - 1);
     } else if (periodType === 'years') {
-      coverageEndDate.setFullYear(coverageEndDate.getFullYear() + (advancePeriods * frequency));
-      coverageEndDate.setDate(coverageEndDate.getDate() - 1);
+      coverageEndDate.setUTCFullYear(coverageEndDate.getUTCFullYear() + (advancePeriods * frequency));
+      coverageEndDate.setUTCDate(coverageEndDate.getUTCDate() - 1);
     }
 
     // Next amortization date is the start of the first period
-    const nextAmortizationDate = new Date(coverageStartDate);
+    const nextAmortizationDate = new Date(coverageStartDate.getTime());
+
+    // Next unpaid due date on the recurring expense is the day after coverage ends
+    const nextUnpaidDueDate = new Date(coverageEndDate.getTime());
+    nextUnpaidDueDate.setUTCDate(nextUnpaidDueDate.getUTCDate() + 1);
 
     // Create prepaid expense
     const prepaidExpenseQuery = `
@@ -149,6 +160,36 @@ const createPrepaidExpense = async (req, res) => {
       req.user.id
     ]);
 
+    const createdPrepaid = prepaidExpenseResult.rows[0];
+
+    // Record balance_transaction entry so Balance Ledger stays in sync
+    await client.query(
+      `INSERT INTO balance_transactions (
+        organisation_id, transaction_type, account,
+        debit_amount, credit_amount, transaction_date,
+        description, notes, reference_id, reference_table, created_by_username
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        organisationId,
+        'prepaid_expense',
+        paidFrom,
+        totalAmount,
+        0,
+        paymentDate,
+        `Prepaid expense (${advancePeriods} ${periodType}): ${recurringExpense.expense_name}`,
+        req.body.notes || null,
+        createdPrepaid.id,
+        'prepaid_expenses',
+        req.user.username
+      ]
+    );
+
+    // Advance recurring expense next_due_date past the prepaid coverage period
+    await client.query(
+      `UPDATE recurring_expenses SET next_due_date = $1 WHERE id = $2`,
+      [nextUnpaidDueDate.toISOString().split('T')[0], recurringExpenseId]
+    );
+
     // Deduct from organization balance
     const updateBalanceQuery = `
       UPDATE organisations
@@ -161,7 +202,7 @@ const createPrepaidExpense = async (req, res) => {
 
     res.status(201).json({
       message: 'Prepaid expense created successfully',
-      prepaidExpense: prepaidExpenseResult.rows[0]
+      prepaidExpense: createdPrepaid
     });
   } catch (error) {
     await client.query('ROLLBACK');

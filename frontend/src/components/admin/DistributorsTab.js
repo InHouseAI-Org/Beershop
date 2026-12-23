@@ -1,11 +1,19 @@
 import React, { useState, useEffect } from 'react';
+import { Download } from 'lucide-react';
 import api from '../../utils/api';
 import MobileTable from '../common/MobileTable';
 import CustomDropdown from '../common/CustomDropdown';
 import DeleteConfirmModal from '../common/DeleteConfirmModal';
+import { exportOrderBillToPDF } from '../../utils/pdfExport';
+import {
+  getEffectiveOrderDiscountPercent,
+  formatPercentNumber,
+  calculateOrderGrandTotal
+} from '../../utils/orderDiscount';
 
 const DistributorsTab = () => {
   const [distributors, setDistributors] = useState([]);
+  const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -44,7 +52,17 @@ const DistributorsTab = () => {
 
   useEffect(() => {
     fetchDistributors();
+    fetchProducts();
   }, []);
+
+  const fetchProducts = async () => {
+    try {
+      const response = await api.get('/products');
+      setProducts(response.data);
+    } catch (err) {
+      console.error('Failed to fetch products:', err);
+    }
+  };
 
   const fetchDistributors = async () => {
     try {
@@ -1009,7 +1027,11 @@ const DistributorsTab = () => {
                         record.payment_from === 'bank_balance' ? 'Bank' :
                         record.payment_from === 'gala_balance' ? 'Gala' : '-';
 
-                      const paymentTypeDisplay = record.payment_type === 'advance' ? 'Advance' : 'Order Payment';
+                      const paymentTypeDisplay = record.payment_type === 'advance'
+                        ? 'Advance'
+                        : record.payment_type === 'opening_balance_payment'
+                          ? 'Opening Balance'
+                          : 'Order Payment';
 
                       return (
                         <tr key={record.id}>
@@ -1107,16 +1129,17 @@ const DistributorsTab = () => {
                       <th>Order Date</th>
                       <th>Bill Number</th>
                       <th>Items</th>
+                      <th>Discount</th>
                       <th>Total Amount</th>
                       <th>Payment Date</th>
+                      <th>Bill</th>
                     </tr>
                   </thead>
                   <tbody>
                     {distributorOrders.map(order => {
-                      const itemsTotal = order.order_data && Array.isArray(order.order_data)
-                        ? order.order_data.reduce((sum, item) => sum + parseFloat(item.total || 0), 0)
-                        : 0;
-                      const grandTotal = itemsTotal + parseFloat(order.tax || 0) + parseFloat(order.misc || 0) + parseFloat(order.tcs || 0) + parseFloat(order.tds || 0) - parseFloat(order.scheme || 0) - parseFloat(order.discount || 0);
+                      const grandTotal = calculateOrderGrandTotal(order);
+                      const discountAmt = parseFloat(order.discount || 0);
+                      const discountPct = getEffectiveOrderDiscountPercent(order);
 
                       return (
                         <tr key={order.id}>
@@ -1127,6 +1150,10 @@ const DistributorsTab = () => {
                           <td>
                             {order.order_data && Array.isArray(order.order_data) ? order.order_data.length : 0} items
                           </td>
+                          <td style={{ color: '#f57c00', fontWeight: discountAmt > 0 ? '600' : '400' }}>
+                            -₹{discountAmt.toFixed(2)}
+                            {discountPct > 0 ? ` (${formatPercentNumber(discountPct)}%)` : ''}
+                          </td>
                           <td style={{ fontWeight: '700', fontSize: '1.125rem', color: '#2e7d32' }}>
                             ₹{grandTotal.toFixed(2)}
                           </td>
@@ -1135,22 +1162,28 @@ const DistributorsTab = () => {
                               ? new Date(order.payment_outstanding_date).toLocaleDateString()
                               : '-'}
                           </td>
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => exportOrderBillToPDF(order, selectedDistributor, products)}
+                              className="btn btn-primary"
+                              style={{ padding: '0.35rem 0.65rem', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', width: 'auto' }}
+                            >
+                              <Download size={14} />
+                              PDF
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
                   </tbody>
                   <tfoot style={{ borderTop: '2px solid #dee2e6', backgroundColor: '#f8f9fa' }}>
                     <tr>
-                      <td colSpan="3" style={{ fontWeight: '700', textAlign: 'right', paddingTop: '1rem' }}>
+                      <td colSpan="4" style={{ fontWeight: '700', textAlign: 'right', paddingTop: '1rem', backgroundColor: '#f8f9fa' }}>
                         Total Orders Value:
                       </td>
-                      <td colSpan="2" style={{ fontWeight: '700', fontSize: '1.25rem', color: '#2e7d32', paddingTop: '1rem' }}>
-                        ₹{distributorOrders.reduce((sum, order) => {
-                          const itemsTotal = order.order_data && Array.isArray(order.order_data)
-                            ? order.order_data.reduce((s, item) => s + parseFloat(item.total || 0), 0)
-                            : 0;
-                          return sum + itemsTotal + parseFloat(order.tax || 0) + parseFloat(order.misc || 0) + parseFloat(order.tcs || 0) + parseFloat(order.tds || 0) - parseFloat(order.scheme || 0) - parseFloat(order.discount || 0);
-                        }, 0).toFixed(2)}
+                      <td colSpan="3" style={{ fontWeight: '700', fontSize: '1.25rem', color: '#2e7d32', paddingTop: '1rem' }}>
+                        ₹{distributorOrders.reduce((sum, order) => sum + calculateOrderGrandTotal(order), 0).toFixed(2)}
                       </td>
                     </tr>
                   </tfoot>
@@ -1203,9 +1236,11 @@ const DistributorsTab = () => {
                 </button>
                 {(ledgerDateRange.startDate || ledgerDateRange.endDate) && (
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       setLedgerDateRange({ startDate: '', endDate: '' });
-                      handleRefreshLedger();
+                      if (selectedDistributor) {
+                        await fetchDistributorHistory(selectedDistributor.id, '', '');
+                      }
                     }}
                     className="btn btn-secondary"
                     style={{ marginBottom: 0 }}

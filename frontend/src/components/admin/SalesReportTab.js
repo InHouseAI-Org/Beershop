@@ -500,7 +500,7 @@ const SalesReportTab = () => {
 
     const upiSales = Math.max(0, upiTotalValue - creditTakenUPI - miscUPI);
     const cashSales = Math.max(0, totalSales - upiSales + miscCash);
-    const cashCollected = cashSales + creditTakenCash - totalExpenses - totalCreditGiven;
+    const cashCollected = Math.max(0, cashSales + creditTakenCash - totalExpenses - totalCreditGiven);
 
     return {
       totalSales,
@@ -713,8 +713,7 @@ const SalesReportTab = () => {
                 {pendingSalesList.map((sale, index) => {
                   const creditSum = calculateCreditSum(sale);
                   const total = parseFloat(sale.cash_collected || 0) +
-                                parseFloat(sale.upi || 0) -
-                                creditSum;
+                                parseFloat(sale.upi || 0);
 
                   return (
                     <tr
@@ -765,8 +764,7 @@ const SalesReportTab = () => {
             {pendingSalesList.map((sale) => {
               const creditSum = calculateCreditSum(sale);
               const total = parseFloat(sale.cash_collected || 0) +
-                            parseFloat(sale.upi || 0) -
-                            creditSum;
+                            parseFloat(sale.upi || 0);
 
               return (
                 <div
@@ -1108,8 +1106,7 @@ const SalesReportTab = () => {
                     <td style={{ padding: '1.25rem 1rem', fontSize: '1rem' }}>₹{calculateMonthTotals(salesByMonth[activeMonth].sales).credit.toFixed(2)}</td>
                     <td style={{ padding: '1.25rem 1rem', fontSize: '1.25rem', fontWeight: '700' }}>
                       ₹{(calculateMonthTotals(salesByMonth[activeMonth].sales).cash +
-                         calculateMonthTotals(salesByMonth[activeMonth].sales).upi -
-                         calculateMonthTotals(salesByMonth[activeMonth].sales).credit).toFixed(2)}
+                         calculateMonthTotals(salesByMonth[activeMonth].sales).upi).toFixed(2)}
                     </td>
                     <td style={{ padding: '1.25rem 1rem' }}></td>
                   </tr>
@@ -1124,8 +1121,7 @@ const SalesReportTab = () => {
               {salesByMonth[activeMonth].sales.map((sale) => {
                 const creditSum = calculateCreditSum(sale);
                 const total = parseFloat(sale.cash_collected || 0) +
-                              parseFloat(sale.upi || 0) -
-                              creditSum;
+                              parseFloat(sale.upi || 0);
                 const allocated = isBalanceAllocated(sale.id);
 
                 return (
@@ -1283,8 +1279,7 @@ const SalesReportTab = () => {
                     <div style={{ fontSize: '0.75rem', opacity: 0.8, marginBottom: '0.25rem' }}>Total</div>
                     <div style={{ fontSize: '1.25rem', fontWeight: '700' }}>
                       ₹{(calculateMonthTotals(salesByMonth[activeMonth].sales).cash +
-                         calculateMonthTotals(salesByMonth[activeMonth].sales).upi -
-                         calculateMonthTotals(salesByMonth[activeMonth].sales).credit).toFixed(2)}
+                         calculateMonthTotals(salesByMonth[activeMonth].sales).upi).toFixed(2)}
                     </div>
                   </div>
                 </div>
@@ -1941,7 +1936,7 @@ const SalesReportTab = () => {
                           .reduce((sum, exp) => sum + (parseFloat(exp.amount) || 0), 0);
                         const totalCreditGiven = (selectedSale.credit || [])
                           .reduce((sum, c) => sum + (parseFloat(c.creditgiven) || 0), 0);
-                        const cashSales = parseFloat(selectedSale.cash_collected || 0) - creditCollectedCash + totalCreditGiven + totalExpenses - parseFloat(selectedSale.miscellaneous_cash || 0);
+                        const cashSales = parseFloat(selectedSale.cash_collected || 0) - creditCollectedCash + totalCreditGiven + totalExpenses;
                         return Math.max(0, cashSales).toFixed(2);
                       })()}
                     </p>

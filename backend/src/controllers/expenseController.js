@@ -12,6 +12,7 @@ const createExpense = async (req, res) => {
     const username = req.user.username;
 
     if (!expenseName || !expenseFrom || !expenseAmount) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: 'Please provide expenseName, expenseFrom, and expenseAmount'
       });
@@ -20,6 +21,7 @@ const createExpense = async (req, res) => {
     // Validate expenseFrom enum
     const validExpenseFrom = ['cash_balance', 'bank_balance', 'gala_balance'];
     if (!validExpenseFrom.includes(expenseFrom)) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: 'expenseFrom must be one of: cash_balance, bank_balance, gala_balance'
       });
@@ -28,12 +30,14 @@ const createExpense = async (req, res) => {
     // Validate expenseAmount is positive
     const amount = parseFloat(expenseAmount);
     if (amount <= 0) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'expenseAmount must be greater than 0' });
     }
 
     // Get current organisation balances to check if sufficient funds are available
-    const orgBalances = await db.getOrganisationBalances(organisationId);
+    const orgBalances = await db.getOrganisationBalances(organisationId, client);
     if (!orgBalances) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Organisation not found' });
     }
 
@@ -65,7 +69,7 @@ const createExpense = async (req, res) => {
       expenseFrom,
       expenseAmount: amount,
       date
-    });
+    }, client);
 
     // Create balance_transaction entry
     await client.query(
@@ -80,7 +84,7 @@ const createExpense = async (req, res) => {
         expenseFrom,
         amount,
         0,
-        date,
+        date || new Date().toISOString().split('T')[0],
         `${expenseName}${description ? ' - ' + description : ''}`,
         expense.id,
         'expenses',
@@ -97,7 +101,7 @@ const createExpense = async (req, res) => {
     } else if (expenseFrom === 'gala_balance') {
       balanceUpdate.galaBalance = -amount;
     }
-    await db.incrementOrganisationBalances(organisationId, balanceUpdate);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdate, client);
 
     await client.query('COMMIT');
     res.status(201).json({
@@ -155,13 +159,15 @@ const updateExpense = async (req, res) => {
     const username = req.user.username;
 
     // Get the existing expense first
-    const existingExpense = await db.getExpenseById(id);
+    const existingExpense = await db.getExpenseById(id, client);
     if (!existingExpense) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Expense not found' });
     }
 
     // Check if expense belongs to user's organisation
     if (existingExpense.organisation_id !== organisationId) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Access denied' });
     }
 
@@ -180,6 +186,7 @@ const updateExpense = async (req, res) => {
     if (expenseFrom) {
       const validExpenseFrom = ['cash_balance', 'bank_balance', 'gala_balance'];
       if (!validExpenseFrom.includes(expenseFrom)) {
+        await client.query('ROLLBACK');
         return res.status(400).json({
           error: 'expenseFrom must be one of: cash_balance, bank_balance, gala_balance'
         });
@@ -188,6 +195,7 @@ const updateExpense = async (req, res) => {
     }
     if (expenseAmount !== undefined) {
       if (newAmount <= 0) {
+        await client.query('ROLLBACK');
         return res.status(400).json({ error: 'expenseAmount must be greater than 0' });
       }
       updates.expenseAmount = newAmount;
@@ -196,8 +204,9 @@ const updateExpense = async (req, res) => {
     // If amount or source changed, update balances
     if (expenseAmount !== undefined || expenseFrom) {
       // Get current organisation balances
-      const orgBalances = await db.getOrganisationBalances(organisationId);
+      const orgBalances = await db.getOrganisationBalances(organisationId, client);
       if (!orgBalances) {
+        await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Organisation not found' });
       }
 
@@ -210,10 +219,10 @@ const updateExpense = async (req, res) => {
       } else if (oldFrom === 'gala_balance') {
         addBackUpdate.galaBalance = oldAmount;
       }
-      await db.incrementOrganisationBalances(organisationId, addBackUpdate);
+      await db.incrementOrganisationBalances(organisationId, addBackUpdate, client);
 
       // Get updated balances
-      const updatedOrgBalances = await db.getOrganisationBalances(organisationId);
+      const updatedOrgBalances = await db.getOrganisationBalances(organisationId, client);
 
       // Check if sufficient balance for new expense
       let currentBalance = 0;
@@ -230,17 +239,6 @@ const updateExpense = async (req, res) => {
       }
 
       if (newAmount > currentBalance) {
-        // Rollback the add back
-        const rollbackUpdate = {};
-        if (oldFrom === 'cash_balance') {
-          rollbackUpdate.cashBalance = -oldAmount;
-        } else if (oldFrom === 'bank_balance') {
-          rollbackUpdate.bankBalance = -oldAmount;
-        } else if (oldFrom === 'gala_balance') {
-          rollbackUpdate.galaBalance = -oldAmount;
-        }
-        await db.incrementOrganisationBalances(organisationId, rollbackUpdate);
-
         await client.query('ROLLBACK');
         return res.status(400).json({
           error: `Insufficient ${balanceName}. Available: ₹${currentBalance.toFixed(2)}, Required: ₹${newAmount.toFixed(2)}`
@@ -256,7 +254,7 @@ const updateExpense = async (req, res) => {
       } else if (newFrom === 'gala_balance') {
         deductUpdate.galaBalance = -newAmount;
       }
-      await db.incrementOrganisationBalances(organisationId, deductUpdate);
+      await db.incrementOrganisationBalances(organisationId, deductUpdate, client);
 
       // Delete old balance_transaction entry and create new one
       await client.query(
@@ -284,9 +282,22 @@ const updateExpense = async (req, res) => {
           username
         ]
       );
+    } else if (expenseName || description !== undefined || date) {
+      await client.query(
+        `UPDATE balance_transactions
+         SET transaction_date = $1,
+             description = $2,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE reference_id = $3 AND reference_table = 'expenses'`,
+        [
+          date || existingExpense.date,
+          `${expenseName || existingExpense.expense_name}${(description !== undefined ? description : existingExpense.description) ? ' - ' + (description !== undefined ? description : existingExpense.description) : ''}`,
+          id
+        ]
+      );
     }
 
-    const updatedExpense = await db.updateExpense(id, updates);
+    const updatedExpense = await db.updateExpense(id, updates, client);
 
     await client.query('COMMIT');
     res.json(updatedExpense);
@@ -309,20 +320,25 @@ const deleteExpense = async (req, res) => {
     const organisationId = req.user.organisationId;
 
     // Get the existing expense first to refund the balance
-    const existingExpense = await db.getExpenseById(id);
+    const existingExpense = await db.getExpenseById(id, client);
     if (!existingExpense) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Expense not found' });
     }
 
     // Check if expense belongs to user's organisation
     if (existingExpense.organisation_id !== organisationId) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Access denied' });
     }
 
-    // Delete balance_transaction entry
+    // Delete balance_transaction entry (could be 'expenses' or linked via recurring_expense_payments)
     await client.query(
       `DELETE FROM balance_transactions
-       WHERE reference_id = $1 AND reference_table = 'expenses'`,
+       WHERE (reference_id = $1 AND reference_table = 'expenses')
+          OR (reference_table = 'recurring_expense_payments' AND reference_id IN (
+                SELECT id FROM recurring_expense_payments WHERE expense_id = $1
+              ))`,
       [id]
     );
 
@@ -338,9 +354,9 @@ const deleteExpense = async (req, res) => {
     } else if (expenseFrom === 'gala_balance') {
       balanceUpdate.galaBalance = amount;
     }
-    await db.incrementOrganisationBalances(organisationId, balanceUpdate);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdate, client);
 
-    const success = await db.deleteExpense(id);
+    const success = await db.deleteExpense(id, client);
 
     if (!success) {
       await client.query('ROLLBACK');

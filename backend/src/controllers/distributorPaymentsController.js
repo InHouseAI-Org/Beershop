@@ -27,15 +27,9 @@ const getDistributorLedger = async (req, res) => {
     let openingBalance = parseFloat(distributor.opening_balance || 0);
 
     if (start_date) {
-      // Get all transactions before start_date
+      // Get all transactions (orders + all payment types) before start_date
       const beforeStartQuery = `
-        SELECT
-          COALESCE(SUM(
-            CASE
-              WHEN transaction_type IN ('order', 'order_payment') THEN debit_amount - credit_amount
-              ELSE 0
-            END
-          ), 0) as net_change
+        SELECT COALESCE(SUM(debit_amount - credit_amount), 0) as net_change
         FROM distributor_ledger
         WHERE distributor_id = $1
           AND organisation_id = $2
@@ -252,6 +246,7 @@ const makePayment = async (req, res) => {
 
     // Validate required fields
     if (!distributorId || !paymentType || !amount || !paymentFrom) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: 'Distributor ID, payment type, amount, and payment source are required'
       });
@@ -259,6 +254,7 @@ const makePayment = async (req, res) => {
 
     // Validate payment type
     if (!['order_payment', 'advance', 'opening_balance_payment'].includes(paymentType)) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: 'Payment type must be "order_payment", "advance", or "opening_balance_payment"'
       });
@@ -266,6 +262,7 @@ const makePayment = async (req, res) => {
 
     // Validate payment source
     if (!['cash_balance', 'bank_balance', 'gala_balance'].includes(paymentFrom)) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: 'Payment source must be cash_balance, bank_balance, or gala_balance'
       });
@@ -273,12 +270,14 @@ const makePayment = async (req, res) => {
 
     const paymentAmount = parseFloat(amount);
     if (paymentAmount <= 0) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Amount must be greater than 0' });
     }
 
     // Verify distributor belongs to organization
-    const distributor = await db.getDistributorById(distributorId);
+    const distributor = await db.getDistributorById(distributorId, client);
     if (!distributor || distributor.organisation_id !== organisationId) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Distributor not found' });
     }
 
@@ -290,7 +289,7 @@ const makePayment = async (req, res) => {
           (
             SELECT COALESCE(SUM((item->>'total')::DECIMAL), 0)
             FROM jsonb_array_elements(o.order_data) as item
-          ) + COALESCE(o.tax, 0) + COALESCE(o.misc, 0) - COALESCE(o.discount, 0) - COALESCE(o.scheme, 0)
+          ) + COALESCE(o.tax, 0) + COALESCE(o.misc, 0) + COALESCE(o.tcs, 0) + COALESCE(o.tds, 0) - COALESCE(o.discount, 0) - COALESCE(o.scheme, 0)
         ), 0) as unlogged_total
         FROM orders o
         WHERE o.distributor_id = $1
@@ -318,6 +317,7 @@ const makePayment = async (req, res) => {
       const remainingLimit = maxLimit - totalPaid;
 
       if (paymentAmount > remainingLimit) {
+        await client.query('ROLLBACK');
         return res.status(400).json({
           error: `Payment exceeds opening balance limit. Maximum allowed: ₹${remainingLimit.toFixed(2)} (Opening Balance: ₹${openingBalance.toFixed(2)} + Unlogged Orders: ₹${unloggedTotal.toFixed(2)} - Already Paid: ₹${totalPaid.toFixed(2)})`
         });
@@ -325,10 +325,11 @@ const makePayment = async (req, res) => {
     }
 
     // Check if sufficient balance available
-    const orgBalances = await db.getOrganisationBalances(organisationId);
+    const orgBalances = await db.getOrganisationBalances(organisationId, client);
     let currentBalance = parseFloat(orgBalances[paymentFrom.replace('_balance', '_balance')] || 0);
 
     if (paymentAmount > currentBalance) {
+      await client.query('ROLLBACK');
       return res.status(400).json({
         error: `Insufficient balance. Available: ₹${currentBalance.toFixed(2)}, Required: ₹${paymentAmount.toFixed(2)}`
       });
@@ -387,12 +388,12 @@ const makePayment = async (req, res) => {
     // Deduct from organization balance
     const balanceUpdate = {};
     balanceUpdate[paymentFrom.replace('_balance', 'Balance')] = -paymentAmount;
-    await db.incrementOrganisationBalances(organisationId, balanceUpdate);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdate, client);
 
     // The trigger will automatically update distributor.amount_outstanding
 
     // Get updated distributor
-    const updatedDistributor = await db.getDistributorById(distributorId);
+    const updatedDistributor = await db.getDistributorById(distributorId, client);
 
     await client.query('COMMIT');
 
@@ -495,12 +496,12 @@ const deletePayment = async (req, res) => {
     const balanceUpdate = {};
     const balanceField = payment.payment_from.replace('_balance', 'Balance');
     balanceUpdate[balanceField] = parseFloat(payment.amount);
-    await db.incrementOrganisationBalances(organisationId, balanceUpdate);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdate, client);
 
     console.log(`[Delete Payment] Restored ₹${payment.amount} to ${payment.payment_from}`);
 
     // Get updated distributor (trigger will automatically recalculate amount_outstanding)
-    const updatedDistributor = await db.getDistributorById(payment.distributor_id);
+    const updatedDistributor = await db.getDistributorById(payment.distributor_id, client);
 
     await client.query('COMMIT');
 

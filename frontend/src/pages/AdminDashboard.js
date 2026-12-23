@@ -10,6 +10,7 @@ import DistributorsTab from '../components/admin/DistributorsTab';
 import OrdersTab from '../components/admin/OrdersTab';
 import UsersTab from '../components/admin/UsersTab';
 import SalesReportTab from '../components/admin/SalesReportTab';
+import FinancialReportTab from '../components/admin/FinancialReportTab';
 import BalanceTab from '../components/admin/BalanceTab';
 import ExpenseTab from '../components/admin/ExpenseTab';
 import BalanceTransfersTab from '../components/admin/BalanceTransfersTab';
@@ -27,6 +28,7 @@ const AdminDashboard = () => {
   const tabs = [
     { id: 'dashboard', label: 'Dashboard', path: '' },
     { id: 'salesReport', label: 'Sales Report', path: 'sales-report' },
+    { id: 'financialReport', label: 'Financial Report', path: 'financial-report' },
     { id: 'balanceSheet', label: 'Balance Sheet', path: 'balance-sheet' },
     { id: 'balances', label: 'Balances', path: 'balances' },
     { id: 'balanceLedger', label: 'Balance Ledger', path: 'balance-ledger' },
@@ -166,6 +168,7 @@ const AdminDashboard = () => {
           <Routes>
             <Route index element={<DashboardTab />} />
             <Route path="sales-report" element={<SalesReportTab />} />
+            <Route path="financial-report" element={<FinancialReportTab />} />
             <Route path="balance-sheet" element={<BalanceSheetTab />} />
             <Route path="balances" element={<BalanceTab />} />
             <Route path="balance-ledger" element={<BalanceLedgerTab />} />

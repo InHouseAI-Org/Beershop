@@ -27,6 +27,7 @@ const balanceSheetRoutes = require('./routes/balanceSheet');
 const balanceLedgerRoutes = require('./routes/balanceLedger');
 const tcsLedgerRoutes = require('./routes/tcsLedger');
 const tdsLedgerRoutes = require('./routes/tdsLedger');
+const financialReportRoutes = require('./routes/financialReport');
 
 const app = express();
 
@@ -83,6 +84,7 @@ app.use('/api/balance-sheet', balanceSheetRoutes);
 app.use('/api/balance-ledger', balanceLedgerRoutes);
 app.use('/api/tcs-ledger', tcsLedgerRoutes);
 app.use('/api/tds-ledger', tdsLedgerRoutes);
+app.use('/api/financial-report', financialReportRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

@@ -9,6 +9,7 @@
     "init-db": "node src/config/init-db.js",
     "create-superadmin": "node src/config/create-superadmin.js",
     "migrate:financial": "node src/config/migrations/run_financial_migration.js",
+    "migrate:discount-percent": "node src/config/migrations/add_discount_percent.js",
     "test:amortize": "node test_amortization.js"
   },
   "keywords": [],

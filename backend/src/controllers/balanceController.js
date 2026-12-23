@@ -12,31 +12,43 @@ const createBalance = async (req, res) => {
     const username = req.user.username;
 
     if (!salesId || date === undefined) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Please provide salesId and date' });
     }
 
     // Validate that sum of balances doesn't exceed total collection
-    const sales = await db.getSaleById(salesId);
+    const sales = await db.getSaleById(salesId, client);
     if (!sales) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Sales record not found' });
     }
 
-    const totalCollection = parseFloat(sales.cash_collected || 0) + parseFloat(sales.upi || 0);
-    const creditGiven = sales.credit ?
-      (Array.isArray(sales.credit) ? sales.credit.reduce((sum, c) => sum + parseFloat(c.amount || 0), 0) : 0) : 0;
+    if (sales.organisation_id !== organisationId) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Access denied' });
+    }
 
-    const maxAllowed = totalCollection - creditGiven;
-    const totalBalances = parseFloat(cashBalance || 0) + parseFloat(bankBalance || 0) + parseFloat(galaBalance || 0);
+    const cashAmt = parseFloat(cashBalance || 0);
+    const bankAmt = parseFloat(bankBalance || 0);
+    const galaAmt = parseFloat(galaBalance || 0);
 
-    if (totalBalances > maxAllowed) {
+    if (cashAmt < 0 || bankAmt < 0 || galaAmt < 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Balance amounts cannot be negative' });
+    }
+
+    const maxAllowed = parseFloat(sales.cash_collected || 0) + parseFloat(sales.upi || 0);
+    const totalBalances = cashAmt + bankAmt + galaAmt;
+
+    if (totalBalances - maxAllowed > 0.01) {
       await client.query('ROLLBACK');
       return res.status(400).json({
-        error: `Total balances (${totalBalances}) cannot exceed total collection minus credit (${maxAllowed})`
+        error: `Total balances (${totalBalances.toFixed(2)}) cannot exceed total collection (${maxAllowed.toFixed(2)})`
       });
     }
 
     // Check if balance already exists (update scenario)
-    const existingBalance = await db.getBalanceBySalesId(salesId);
+    const existingBalance = await db.getBalanceBySalesId(salesId, client);
 
     // If updating, delete old transaction records first
     if (existingBalance) {
@@ -51,10 +63,10 @@ const createBalance = async (req, res) => {
       organisationId,
       salesId,
       date,
-      cashBalance,
-      bankBalance,
-      galaBalance
-    });
+      cashBalance: cashAmt,
+      bankBalance: bankAmt,
+      galaBalance: galaAmt
+    }, client);
 
     // Create balance_transactions records for each allocation
     if (parseFloat(cashBalance || 0) > 0) {
@@ -123,13 +135,24 @@ const createBalance = async (req, res) => {
       );
     }
 
-    // Increment organisation balances (only if new allocation, not update)
+    // Increment or adjust organisation balances atomically
     if (!existingBalance) {
       await db.incrementOrganisationBalances(organisationId, {
-        cashBalance: parseFloat(cashBalance || 0),
-        bankBalance: parseFloat(bankBalance || 0),
-        galaBalance: parseFloat(galaBalance || 0)
-      });
+        cashBalance: cashAmt,
+        bankBalance: bankAmt,
+        galaBalance: galaAmt
+      }, client);
+    } else {
+      const cashDelta = cashAmt - parseFloat(existingBalance.cash_balance || 0);
+      const bankDelta = bankAmt - parseFloat(existingBalance.bank_balance || 0);
+      const galaDelta = galaAmt - parseFloat(existingBalance.gala_balance || 0);
+      if (cashDelta !== 0 || bankDelta !== 0 || galaDelta !== 0) {
+        await db.incrementOrganisationBalances(organisationId, {
+          cashBalance: cashDelta,
+          bankBalance: bankDelta,
+          galaBalance: galaDelta
+        }, client);
+      }
     }
 
     await client.query('COMMIT');
@@ -163,6 +186,10 @@ const getBalanceBySalesId = async (req, res) => {
 
     if (!balance) {
       return res.status(404).json({ error: 'Balance not found' });
+    }
+
+    if (balance.organisation_id !== req.user.organisationId) {
+      return res.status(403).json({ error: 'Access denied' });
     }
 
     res.json(balance);

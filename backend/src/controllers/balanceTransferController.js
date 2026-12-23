@@ -28,25 +28,29 @@ const createBalanceTransfer = async (req, res) => {
 
     // Validation
     if (!name || !amount || !fromAccount || !toAccount) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Name, amount, from account, and to account are required' });
     }
 
     if (fromAccount === toAccount) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'From account and to account must be different' });
     }
 
     const validAccounts = ['cash_balance', 'bank_balance', 'gala_balance'];
     if (!validAccounts.includes(fromAccount) || !validAccounts.includes(toAccount)) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Invalid account type' });
     }
 
     const transferAmount = parseFloat(amount);
     if (transferAmount <= 0) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Amount must be greater than 0' });
     }
 
     // Check if from account has sufficient balance
-    const balances = await db.getOrganisationBalances(organisationId);
+    const balances = await db.getOrganisationBalances(organisationId, client);
     const fromBalance = parseFloat(balances[fromAccount] || 0);
 
     if (fromBalance < transferAmount) {
@@ -71,7 +75,7 @@ const createBalanceTransfer = async (req, res) => {
       transactionDate: transactionDate || new Date(),
       createdBy,
       createdByUsername: req.user.username
-    });
+    }, client);
 
     const transferDate = transactionDate || new Date().toISOString().split('T')[0];
 
@@ -140,7 +144,7 @@ const createBalanceTransfer = async (req, res) => {
       balanceUpdates.galaBalance = (balanceUpdates.galaBalance || 0) + transferAmount;
     }
 
-    await db.incrementOrganisationBalances(organisationId, balanceUpdates);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdates, client);
 
     await client.query('COMMIT');
     res.status(201).json(newTransfer);
@@ -162,13 +166,15 @@ const deleteBalanceTransfer = async (req, res) => {
     const organisationId = req.user.organisationId;
 
     // Get the transfer to verify it exists and belongs to this organisation
-    const transfer = await db.getBalanceTransferById(id);
+    const transfer = await db.getBalanceTransferById(id, client);
 
     if (!transfer) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Transfer not found' });
     }
 
     if (transfer.organisation_id !== organisationId) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Access denied' });
     }
 
@@ -201,10 +207,10 @@ const deleteBalanceTransfer = async (req, res) => {
       balanceUpdates.galaBalance = (balanceUpdates.galaBalance || 0) - amount;
     }
 
-    await db.incrementOrganisationBalances(organisationId, balanceUpdates);
+    await db.incrementOrganisationBalances(organisationId, balanceUpdates, client);
 
     // Delete the transfer record
-    await db.deleteBalanceTransfer(id);
+    await db.deleteBalanceTransfer(id, client);
 
     await client.query('COMMIT');
     res.json({ message: 'Transfer deleted successfully' });
