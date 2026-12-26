@@ -101,6 +101,8 @@ const ProductMonthlyOrdersModal = ({ productId, productName, onClose }) => {
             border: 'none',
             cursor: 'pointer',
             padding: '0.5rem',
+            minWidth: '44px',
+            minHeight: '44px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -114,7 +116,7 @@ const ProductMonthlyOrdersModal = ({ productId, productName, onClose }) => {
         </button>
 
         {/* Header */}
-        <div style={{ marginBottom: '1.5rem', paddingRight: '2rem' }}>
+        <div style={{ marginBottom: '1.5rem', paddingRight: '3.25rem' }}>
           <h2 style={{
             margin: '0 0 0.5rem 0',
             fontSize: isMobile ? '1.25rem' : '1.5rem',

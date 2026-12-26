@@ -82,9 +82,9 @@ const MonthTabs = ({ months, activeMonth, onMonthChange }) => {
             letterSpacing: '0.5px'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <Calendar size={20} />
-            <span>{activeMonthLabel}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0, textAlign: 'left' }}>
+            <Calendar size={20} style={{ flexShrink: 0 }} />
+            <span style={{ overflowWrap: 'anywhere' }}>{activeMonthLabel}</span>
           </div>
           <ChevronDown
             size={20}

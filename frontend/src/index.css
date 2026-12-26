@@ -139,6 +139,16 @@ select.form-control:focus {
   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.1);
 }
 
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.no-spinner {
+  -moz-appearance: textfield;
+}
+
 textarea.form-control {
   resize: vertical;
   min-height: 100px;
@@ -158,14 +168,23 @@ select.form-control {
   font-weight: 500;
 }
 
-.success {
-  background-color: #000;
-  color: white;
+.success,
+.alert-success {
+  background-color: #e8f5e9;
+  color: #1b5e20;
+  border: 1px solid #4caf50;
   padding: 1rem;
   border-radius: 8px;
   font-size: 0.875rem;
   margin-top: 0.5rem;
-  font-weight: 500;
+  font-weight: 600;
+}
+
+.loading {
+  padding: 2rem;
+  text-align: center;
+  color: #555;
+  font-weight: 600;
 }
 
 .header {
@@ -189,6 +208,13 @@ select.form-control {
   color: white;
   font-weight: 700;
   letter-spacing: 1px;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.header-content > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .header p {
@@ -330,18 +356,34 @@ select.form-control {
   z-index: 11;
 }
 
+.table tfoot td:first-child {
+  background-color: inherit;
+}
+
+.table tbody tr[style*="background"] td:first-child {
+  background-color: inherit;
+}
+
 /* Card responsive padding */
 @media (max-width: 767px) {
   .card {
-    padding: 1.25rem;
+    padding: 1.15rem;
     margin-bottom: 1rem;
   }
 
+  .card:hover {
+    transform: none;
+  }
+
   .modal {
-    padding: 1.5rem;
-    max-width: 95%;
-    max-height: 95vh;
+    padding: 1.15rem;
+    max-width: calc(100vw - 1.5rem);
+    max-height: 92vh;
     border-radius: 12px;
+  }
+
+  .btn {
+    min-height: 44px;
   }
 
   .modal h2,
@@ -513,10 +555,57 @@ select.form-control {
   }
 }
 
+.admin-layout {
+  display: flex;
+  min-height: calc(100vh - 96px);
+  position: relative;
+}
+
+.admin-sidebar {
+  width: 220px;
+  min-width: 220px;
+  flex-shrink: 0;
+  background-color: #fff;
+  border-right: 2px solid #e0e0e0;
+  padding: 1rem 0;
+  position: relative;
+  overflow-y: auto;
+  transition: transform 0.3s ease;
+}
+
+.admin-main-content {
+  flex: 1;
+  min-width: 0;
+  padding: 0.875rem;
+  background-color: #f8f9fa;
+  overflow-y: auto;
+}
+
+@media (min-width: 768px) {
+  .admin-main-content {
+    padding: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .admin-sidebar {
+    width: 245px;
+    min-width: 245px;
+  }
+
+  .admin-main-content {
+    padding: 2rem;
+  }
+}
+
 /* Admin Dashboard Mobile Sidebar Styles */
 @media (max-width: 767px) {
   .mobile-menu-btn {
-    display: block !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .admin-sidebar {

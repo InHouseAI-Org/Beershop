@@ -423,7 +423,7 @@ const SchemesTab = () => {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', gap: '1rem' }}>
                 <div className="form-group">
                   <label htmlFor="schemeStartDate">Start Date *</label>
                   <input
@@ -452,7 +452,7 @@ const SchemesTab = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: '1rem' }}>
                 <div className="form-group">
                   <label htmlFor="schemePeriodValue">Scheme Period *</label>
                   <input
@@ -544,7 +544,7 @@ const SchemesTab = () => {
                 {formData.schemeProducts.map((product, index) => (
                   <div key={index} style={{
                     display: 'grid',
-                    gridTemplateColumns: formData.targetType === 'per_product' ? '2fr 1fr auto' : '1fr auto',
+                    gridTemplateColumns: formData.targetType === 'per_product' ? 'repeat(auto-fit, minmax(min(130px, 100%), 1fr))' : 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
                     gap: '0.5rem',
                     marginBottom: '0.5rem',
                     alignItems: 'center'
@@ -648,7 +648,7 @@ const SchemesTab = () => {
               border: '1px solid #dee2e6'
             }}>
               <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.25rem' }}>{schemeProgress.scheme_name}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', gap: '1rem' }}>
                 <div>
                   <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>Distributor</p>
                   <p style={{ margin: '0.25rem 0 0 0', fontSize: '1rem', fontWeight: '600' }}>
@@ -880,7 +880,7 @@ const SchemesTab = () => {
               marginTop: '1rem',
               border: '1px solid #dee2e6'
             }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.875rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', gap: '1rem', fontSize: '0.875rem' }}>
                 {schemeProgress.created_at && (
                   <div>
                     <p style={{ margin: 0, color: '#666' }}>Created On</p>

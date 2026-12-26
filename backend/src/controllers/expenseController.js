@@ -140,6 +140,10 @@ const getExpenseById = async (req, res) => {
       return res.status(404).json({ error: 'Expense not found' });
     }
 
+    if (expense.organisation_id !== req.user.organisationId) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
     res.json(expense);
   } catch (error) {
     console.error(error);

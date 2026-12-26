@@ -58,20 +58,23 @@ const AdminDashboard = () => {
               style={{
                 cursor: 'pointer',
                 padding: '0.5rem',
+                minWidth: '44px',
+                minHeight: '44px',
                 color: '#ffffff',
                 backgroundColor: 'transparent',
                 border: 'none',
                 display: 'none' // Hidden by default, shown on mobile via CSS
               }}
               className="mobile-menu-btn"
+              aria-label="Toggle navigation menu"
             >
               {sidebarOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <h1>Admin Dashboard</h1>
                 {user?.organisationName && (
-                    <h1 style={{ marginLeft: '0.5rem', color: '#ffffff', fontWeight: '800' }}>
+                    <h1 style={{ color: '#ffffff', fontWeight: '800' }}>
                       | {user.organisationName}
                     </h1>
                   )}
@@ -81,13 +84,13 @@ const AdminDashboard = () => {
               </p>
             </div>
           </div>
-          <button onClick={logout} className="btn btn-secondary">
+          <button onClick={logout} className="btn btn-secondary" style={{ width: 'auto', minHeight: '44px' }}>
             Logout
           </button>
         </div>
       </div>
 
-      <div style={{ display: 'flex', height: 'calc(100vh - 120px)', position: 'relative' }}>
+      <div className="admin-layout">
         {/* Mobile Sidebar Overlay */}
         {sidebarOpen && (
           <div
@@ -109,17 +112,6 @@ const AdminDashboard = () => {
         {/* Left Sidebar Navigation */}
         <div
           className={`admin-sidebar ${sidebarOpen ? 'open' : ''}`}
-          style={{
-            width: '20%',
-            minWidth: '150px',
-            backgroundColor: '#fff',
-            borderRight: '2px solid #e0e0e0',
-            padding: '1rem 0',
-            position: 'relative',
-            height: '100%',
-            overflowY: 'auto',
-            transition: 'transform 0.3s ease'
-          }}
         >
           {tabs.map(tab => (
             <NavLink
@@ -164,7 +156,7 @@ const AdminDashboard = () => {
         </div>
 
         {/* Main Content Area */}
-        <div style={{ flex: 1, padding: '2rem', backgroundColor: '#f8f9fa', overflowY: 'auto' }}>
+        <div className="admin-main-content">
           <Routes>
             <Route index element={<DashboardTab />} />
             <Route path="sales-report" element={<SalesReportTab />} />

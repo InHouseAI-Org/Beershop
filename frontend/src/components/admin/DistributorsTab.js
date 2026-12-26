@@ -811,7 +811,7 @@ const DistributorsTab = () => {
               marginBottom: '1.5rem',
               border: '1px solid #dee2e6'
             }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '1rem' }}>
                 <div>
                   <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>Current Outstanding</p>
                   <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.25rem', fontWeight: '700', color: '#dc3545' }}>
@@ -982,7 +982,7 @@ const DistributorsTab = () => {
                   </tbody>
                   <tfoot style={{ borderTop: '2px solid #dee2e6', backgroundColor: '#f8f9fa' }}>
                     <tr>
-                      <td colSpan="4" style={{ fontWeight: '700', textAlign: 'right', paddingTop: '1rem' }}>
+                      <td colSpan="4" style={{ fontWeight: '700', textAlign: 'right', paddingTop: '1rem', backgroundColor: '#f8f9fa' }}>
                         Total Outstanding:
                       </td>
                       <td colSpan="2" style={{ fontWeight: '700', fontSize: '1.25rem', color: '#dc3545', paddingTop: '1rem' }}>
@@ -1007,7 +1007,7 @@ const DistributorsTab = () => {
                 No payment history found for this distributor
               </div>
             ) : (
-              <div style={{ maxHeight: '400px', overflowY: 'auto' }}>
+              <div style={{ maxHeight: '400px', overflowY: 'auto', overflowX: 'auto' }}>
                 <table className="table">
                   <thead style={{ position: 'sticky', top: 0, backgroundColor: '#fff', zIndex: 1 }}>
                     <tr>
@@ -1203,7 +1203,7 @@ const DistributorsTab = () => {
             {/* Date Filters */}
             <div style={{ marginBottom: '1.5rem', padding: '1rem', backgroundColor: '#f8f9fa', borderRadius: '8px' }}>
               <div style={{ display: 'flex', gap: '1rem', alignItems: 'end', flexWrap: 'wrap' }}>
-                <div style={{ flex: 1, minWidth: '200px' }}>
+                <div style={{ flex: '1 1 180px', minWidth: 0 }}>
                   <label htmlFor="startDate" style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
                     Start Date
                   </label>
@@ -1215,7 +1215,7 @@ const DistributorsTab = () => {
                     onChange={(e) => setLedgerDateRange({ ...ledgerDateRange, startDate: e.target.value })}
                   />
                 </div>
-                <div style={{ flex: 1, minWidth: '200px' }}>
+                <div style={{ flex: '1 1 180px', minWidth: 0 }}>
                   <label htmlFor="endDate" style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '600' }}>
                     End Date
                   </label>

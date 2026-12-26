@@ -440,7 +440,7 @@ const RecurringExpensesTab = () => {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: '1rem' }}>
                 <div className="form-group">
                   <CustomDropdown
                     label="Recurrence Type *"
@@ -474,7 +474,7 @@ const RecurringExpensesTab = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(155px, 100%), 1fr))', gap: '1rem' }}>
                 <div className="form-group">
                   <label htmlFor="expenseAmount">Amount (₹) *</label>
                   <input
@@ -776,7 +776,7 @@ const RecurringExpensesTab = () => {
               border: '1px solid #dee2e6'
             }}>
               <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.125rem' }}>{selectedExpense.expense_name}</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginTop: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(125px, 100%), 1fr))', gap: '1rem', marginTop: '0.75rem' }}>
                 <div>
                   <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>Total Payments</p>
                   <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.125rem', fontWeight: '700' }}>
@@ -803,7 +803,7 @@ const RecurringExpensesTab = () => {
                 No payments recorded yet
               </div>
             ) : (
-              <div style={{ maxHeight: '400px', overflowY: 'auto' }}>
+              <div style={{ maxHeight: '400px', overflowY: 'auto', overflowX: 'auto' }}>
                 <table className="table">
                   <thead style={{ position: 'sticky', top: 0, backgroundColor: '#fff', zIndex: 1 }}>
                     <tr>

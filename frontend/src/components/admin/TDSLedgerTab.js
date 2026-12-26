@@ -102,7 +102,7 @@ const TDSLedgerTab = () => {
   }
 
   return (
-    <div style={{ padding: '1.5rem' }}>
+    <div style={{ padding: '0.25rem' }}>
       {/* Header */}
       <div style={{ marginBottom: '2rem' }}>
         <h2 style={{
@@ -138,7 +138,7 @@ const TDSLedgerTab = () => {
           Filter by Date Range
         </h3>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'flex-end' }}>
-          <div className="form-group" style={{ margin: 0, minWidth: '200px' }}>
+          <div className="form-group" style={{ margin: 0, flex: '1 1 170px', minWidth: 0 }}>
             <label htmlFor="startDate" style={{ fontSize: '0.875rem', fontWeight: '600', marginBottom: '0.5rem', display: 'block' }}>
               Start Date
             </label>
@@ -151,7 +151,7 @@ const TDSLedgerTab = () => {
               style={{ fontSize: '1rem', padding: '0.75rem' }}
             />
           </div>
-          <div className="form-group" style={{ margin: 0, minWidth: '200px' }}>
+          <div className="form-group" style={{ margin: 0, flex: '1 1 170px', minWidth: 0 }}>
             <label htmlFor="endDate" style={{ fontSize: '0.875rem', fontWeight: '600', marginBottom: '0.5rem', display: 'block' }}>
               End Date
             </label>
@@ -164,7 +164,7 @@ const TDSLedgerTab = () => {
               style={{ fontSize: '1rem', padding: '0.75rem' }}
             />
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <button
               onClick={handleApplyDateFilter}
               className="btn btn-primary"
@@ -187,7 +187,7 @@ const TDSLedgerTab = () => {
       {summary && (
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
           gap: '1.5rem',
           marginBottom: '2rem'
         }}>

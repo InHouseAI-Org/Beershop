@@ -390,7 +390,7 @@ const BalanceTransfersTab = () => {
 
       {/* Current Balances */}
       {balances && (
-        <div style={{ marginBottom: '1.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'clamp(0.75rem, 2vw, 1rem)' }}>
+        <div style={{ marginBottom: '1.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 'clamp(0.75rem, 2vw, 1rem)' }}>
           <div style={{ padding: 'clamp(1rem, 3vw, 1.5rem)', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', borderRadius: '12px' }}>
             <Wallet size={32} style={{ marginRight: '1rem', color: '#fff' }} />
             <div style={{ fontSize: 'clamp(0.75rem, 2vw, 0.875rem)', color: '#fff', marginBottom: '0.5rem', fontWeight: '600' }}>
@@ -622,7 +622,7 @@ const BalanceTransfersTab = () => {
                   <div style={{ fontSize: '0.875rem', fontWeight: '600', marginBottom: '0.75rem', color: '#666' }}>
                     Balance After Transfer
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', gap: '1rem' }}>
                     <div>
                       <div style={{ fontSize: '0.75rem', color: '#666', marginBottom: '0.25rem' }}>
                         {getAccountLabel(formData.fromAccount)}

@@ -491,38 +491,41 @@ const BalanceLedgerTab = () => {
                         position: 'relative'
                       }}
                     >
-                      {/* Transaction Type Badge */}
+                      {/* Date + Transaction Type Badge */}
                       <div style={{
-                        position: 'absolute',
-                        top: '1rem',
-                        right: '1rem',
-                        padding: '0.25rem 0.75rem',
-                        backgroundColor: isDebit ? '#ffebee' : '#e8f5e9',
-                        color: isDebit ? '#c62828' : '#2e7d32',
-                        borderRadius: '12px',
-                        fontSize: '0.75rem',
-                        fontWeight: '700',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
                         display: 'flex',
+                        justifyContent: 'space-between',
                         alignItems: 'center',
-                        gap: '0.25rem'
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                        marginBottom: '0.5rem'
                       }}>
-                        {isDebit ? <ArrowDownRight size={12} /> : <ArrowUpRight size={12} />}
-                        {isDebit ? 'Debit' : 'Credit'}
-                      </div>
-
-                      {/* Date */}
-                      <div style={{
-                        fontSize: '0.875rem',
-                        color: '#666',
-                        marginBottom: '0.5rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.5rem'
-                      }}>
-                        <Calendar size={14} />
-                        {formatDate(transaction.transaction_date)}
+                        <div style={{
+                          fontSize: '0.875rem',
+                          color: '#666',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem'
+                        }}>
+                          <Calendar size={14} />
+                          {formatDate(transaction.transaction_date)}
+                        </div>
+                        <div style={{
+                          padding: '0.25rem 0.75rem',
+                          backgroundColor: isDebit ? '#ffebee' : '#e8f5e9',
+                          color: isDebit ? '#c62828' : '#2e7d32',
+                          borderRadius: '12px',
+                          fontSize: '0.75rem',
+                          fontWeight: '700',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.5px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.25rem'
+                        }}>
+                          {isDebit ? <ArrowDownRight size={12} /> : <ArrowUpRight size={12} />}
+                          {isDebit ? 'Debit' : 'Credit'}
+                        </div>
                       </div>
 
                       {/* Transaction Type */}
@@ -548,7 +551,7 @@ const BalanceLedgerTab = () => {
                       {/* Amount and Balance */}
                       <div style={{
                         display: 'grid',
-                        gridTemplateColumns: '1fr 1fr',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(min(130px, 100%), 1fr))',
                         gap: '1rem',
                         paddingTop: '1rem',
                         borderTop: '1px solid #e0e0e0'
@@ -614,7 +617,7 @@ const BalanceLedgerTab = () => {
               </div>
             ) : (
               // Table View
-              <div className="card" style={{ padding: 0, margin: 0, overflow: 'hidden' }}>
+              <div className="card" style={{ padding: 0, margin: 0, overflowX: 'auto' }}>
                 <div style={{ overflowX: 'auto' }}>
                   <table style={{
                     width: '100%',
