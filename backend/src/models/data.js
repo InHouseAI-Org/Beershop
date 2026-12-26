@@ -395,8 +395,8 @@ const dataHelpers = {
   },
 
   // ==================== INVENTORY ====================
-  getInventoryByOrganisationId: async (organisationId) => {
-    const result = await pool.query(
+  getInventoryByOrganisationId: async (organisationId, dbClient = pool) => {
+    const result = await dbClient.query(
       `SELECT i.*,
               p.product_name,
               p.sale_price,
@@ -684,7 +684,7 @@ const dataHelpers = {
     return result.rows[0];
   },
 
-  createSale: async (saleData) => {
+  createSale: async (saleData, dbClient = pool) => {
     const openingStockJson = saleData.openingStock && (Array.isArray(saleData.openingStock) ? saleData.openingStock.length > 0 : true) ? JSON.stringify(saleData.openingStock) : null;
     const closingStockJson = saleData.closingStock && (Array.isArray(saleData.closingStock) ? saleData.closingStock.length > 0 : true) ? JSON.stringify(saleData.closingStock) : null;
     const saleJson = saleData.sale && (Array.isArray(saleData.sale) ? saleData.sale.length > 0 : true) ? JSON.stringify(saleData.sale) : null;
@@ -698,7 +698,7 @@ const dataHelpers = {
     console.log('Credit JSON:', creditJson);
     console.log('Credit Collected JSON:', creditTakenJson);
 
-    const result = await pool.query(
+    const result = await dbClient.query(
       `INSERT INTO sales (organisation_id, user_id, date, opening_stock, closing_stock, sale, cash_collected, upi, miscellaneous, miscellaneous_type, miscellaneous_cash, miscellaneous_upi, gala_balance_today, credit, credit_taken, remarks, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
        RETURNING *`,

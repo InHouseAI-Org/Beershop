@@ -78,7 +78,7 @@ const MobileTable = ({
           alignItems: 'center'
         }}>
           {enableSearch && (
-            <div style={{ flex: 1, minWidth: '200px', position: 'relative' }}>
+            <div style={{ flex: '1 1 180px', minWidth: 0, position: 'relative' }}>
               <Search
                 size={18}
                 style={{
@@ -200,6 +200,7 @@ const MobileTable = ({
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'flex-start',
+                    gap: '0.5rem',
                     padding: '0.75rem 0',
                     borderBottom: colIdx === columns.length - 1 ? 'none' : '1px solid #f0f0f0'
                   }}

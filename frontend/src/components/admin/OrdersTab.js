@@ -433,7 +433,7 @@ const OrdersTab = () => {
 
           {error && <div className="error" style={{ marginBottom: '1rem' }}>{error}</div>}
 
-          <form onSubmit={handleSubmit} style={{ backgroundColor: '#fff', padding: '2rem', borderRadius: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
+          <form onSubmit={handleSubmit} style={{ backgroundColor: '#fff', padding: 'clamp(1rem, 3vw, 2rem)', borderRadius: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
             {/* Section 1: Basic Information */}
             <div style={{ marginBottom: '2rem', paddingBottom: '2rem', borderBottom: '2px solid #e0e0e0' }}>
               <h3 style={{ fontSize: '1.5rem', fontWeight: '600', marginBottom: '1.5rem', color: '#000' }}>
@@ -478,7 +478,7 @@ const OrdersTab = () => {
                         checkOrderDateGap(e.target.value);
                       }
                     }}
-                    min={(() => {
+                    min={editingOrder ? undefined : (() => {
                       if (!lastSalesReportDate) return new Date().toISOString().split('T')[0];
                       // Add 1 day to the last sales report date
                       const minDate = new Date(lastSalesReportDate);
@@ -647,7 +647,7 @@ const OrdersTab = () => {
                 Payment & Additional Charges
               </h3>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem', alignItems: 'start' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1.25rem', marginBottom: '1.5rem', alignItems: 'start' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label htmlFor="tax" style={{ fontSize: '1.125rem', fontWeight: '600' }}>
                     Tax (₹)
@@ -1108,7 +1108,7 @@ const OrdersTab = () => {
               marginBottom: '1.5rem',
               border: '1px solid #dee2e6'
             }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1.5rem' }}>
                 <div>
                   <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>Order Date</p>
                   <p style={{ margin: '0.25rem 0 0 0', fontSize: '1.125rem', fontWeight: '600' }}>
@@ -1148,7 +1148,7 @@ const OrdersTab = () => {
                 No items in this order
               </div>
             ) : (
-              <div style={{ marginBottom: '1.5rem' }}>
+              <div className="table-container" style={{ marginBottom: '1.5rem' }}>
                 <table className="table">
                   <thead>
                     <tr>

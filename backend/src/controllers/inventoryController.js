@@ -62,7 +62,12 @@ const updateInventory = async (req, res) => {
       return res.status(403).json({ error: 'Access denied' });
     }
 
-    const updatedInventory = await db.updateInventoryById(id, parseInt(qty));
+    const parsedQty = Number(qty);
+    if (String(qty).trim() === '' || !Number.isFinite(parsedQty) || parsedQty < 0) {
+      return res.status(400).json({ error: 'Quantity must be a valid non-negative number' });
+    }
+
+    const updatedInventory = await db.updateInventoryById(id, Math.trunc(parsedQty));
 
     res.json(updatedInventory);
   } catch (error) {
@@ -90,11 +95,16 @@ const createInventory = async (req, res) => {
       return res.status(404).json({ error: 'Product not found' });
     }
 
+    const parsedQty = Number(qty);
+    if (String(qty).trim() === '' || !Number.isFinite(parsedQty) || parsedQty < 0) {
+      return res.status(400).json({ error: 'Quantity must be a valid non-negative number' });
+    }
+
     // Use upsert to create or update inventory
     const inventory = await db.upsertInventory({
       organisationId,
       productId,
-      qty: parseInt(qty)
+      qty: Math.trunc(parsedQty)
     });
 
     res.status(201).json(inventory);

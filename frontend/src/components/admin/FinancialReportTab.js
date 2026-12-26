@@ -196,10 +196,11 @@ const FinancialReportTab = () => {
               display: 'flex',
               flexWrap: 'wrap',
               gap: '0.75rem',
-              alignItems: 'flex-end'
+              alignItems: 'flex-end',
+              width: '100%'
             }}
           >
-            <div style={{ minWidth: '240px' }}>
+            <div style={{ flex: '1 1 200px', minWidth: 0 }}>
               <CustomDropdown
                 label={
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -276,7 +277,7 @@ const FinancialReportTab = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
           gap: '1rem',
           marginBottom: '1.75rem'
         }}
@@ -510,7 +511,7 @@ const FinancialReportTab = () => {
                       Profit: {formatCurrency(row.netProfit)}
                     </span>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontSize: '0.85rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(135px, 100%), 1fr))', gap: '0.5rem', fontSize: '0.85rem' }}>
                     <div>Revenue: <strong>{formatCurrency(row.totalRevenue)}</strong></div>
                     <div>COGS: <strong>{formatCurrency(row.cogs)}</strong></div>
                     <div>Expenses: <strong style={{ color: '#d32f2f' }}>{formatCurrency(row.totalExpenses)}</strong></div>
@@ -539,8 +540,8 @@ const FinancialReportTab = () => {
             Itemized Expenses Detail ({filteredExpenses.length} items)
           </h3>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-            <div style={{ position: 'relative', minWidth: '220px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', width: '100%' }}>
+            <div style={{ position: 'relative', flex: '1 1 180px', minWidth: 0 }}>
               <Search
                 size={16}
                 style={{
@@ -561,7 +562,7 @@ const FinancialReportTab = () => {
               />
             </div>
 
-            <div style={{ minWidth: '210px' }}>
+            <div style={{ flex: '1 1 180px', minWidth: 0 }}>
               <CustomDropdown
                 value={expenseCategoryFilter}
                 onChange={setExpenseCategoryFilter}
@@ -680,7 +681,7 @@ const FinancialReportTab = () => {
           Cash & Balance Account Summary ({activeMonthLabel})
         </h3>
 
-        <div className="table-container" style={{ borderRadius: '8px', marginBottom: '1.25rem' }}>
+        <div className="desktop-only table-container" style={{ borderRadius: '8px', marginBottom: '1.25rem' }}>
           <table className="table" style={{ marginBottom: 0 }}>
             <thead>
               <tr>
@@ -740,11 +741,29 @@ const FinancialReportTab = () => {
           </table>
         </div>
 
+        {/* Mobile Cash & Balance Cards */}
+        <div className="mobile-only" style={{ marginBottom: '1.25rem' }}>
+          {(cashSummary.accounts || []).map((acc) => (
+            <div key={acc.account} className="card" style={{ marginBottom: '0.75rem', padding: '1rem', borderLeft: '4px solid #1565c0', transform: 'none' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                <strong>{acc.label}</strong>
+                <strong style={{ color: '#1565c0' }}>{formatCurrency(acc.closingBalance)}</strong>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(135px, 100%), 1fr))', gap: '0.4rem', fontSize: '0.8rem' }}>
+                <div>Open: <strong>{formatCurrency(acc.openingBalance)}</strong></div>
+                <div>Live: <strong>{formatCurrency(acc.liveBalance)}</strong></div>
+                <div style={{ color: '#2e7d32' }}>In: +{formatCurrency(acc.inflows)}</div>
+                <div style={{ color: '#d32f2f' }}>Out: -{formatCurrency(acc.outflows)}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+
         {/* Additional Cash-Flow Context */}
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))',
             gap: '1rem',
             padding: '1rem',
             backgroundColor: '#f8f9fa',

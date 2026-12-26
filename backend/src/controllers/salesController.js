@@ -2,6 +2,93 @@ const db = require('../models/data');
 const pool = require('../config/database');
 const { createTimer } = require('../utils/timing');
 
+const isNonNegativeNumber = (value) => {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value === 'boolean') return false;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0;
+};
+
+const validateSalePayload = ({
+  closingStock,
+  sale,
+  cashCollected,
+  upi,
+  miscellaneous,
+  miscellaneousCash,
+  miscellaneousUPI,
+  galaBalanceToday,
+  credit,
+  creditTaken,
+  dailyExpenses
+}) => {
+  const scalarFields = [
+    ['cashCollected', cashCollected],
+    ['upi', upi],
+    ['miscellaneous', miscellaneous],
+    ['miscellaneousCash', miscellaneousCash],
+    ['miscellaneousUPI', miscellaneousUPI],
+    ['galaBalanceToday', galaBalanceToday]
+  ];
+  for (const [label, value] of scalarFields) {
+    if (!isNonNegativeNumber(value)) {
+      return `${label} must be a non-negative number`;
+    }
+  }
+
+  if (Array.isArray(closingStock)) {
+    for (const item of closingStock) {
+      if (!isNonNegativeNumber(item?.closing_stock)) {
+        return 'Closing stock quantities must be non-negative numbers';
+      }
+    }
+  }
+
+  if (Array.isArray(sale)) {
+    for (const item of sale) {
+      if (!isNonNegativeNumber(item?.sale)) {
+        return 'Sale quantities must be non-negative numbers';
+      }
+    }
+  }
+
+  if (Array.isArray(credit)) {
+    for (const item of credit) {
+      if (!isNonNegativeNumber(item?.creditgiven)) {
+        return 'Credit given amounts must be non-negative numbers';
+      }
+    }
+  }
+
+  if (Array.isArray(creditTaken)) {
+    for (const item of creditTaken) {
+      if (!isNonNegativeNumber(item?.amount)) {
+        return 'Credit collected amounts must be non-negative numbers';
+      }
+    }
+  }
+
+  if (Array.isArray(dailyExpenses)) {
+    for (const item of dailyExpenses) {
+      if (!isNonNegativeNumber(item?.amount)) {
+        return 'Daily expense amounts must be non-negative numbers';
+      }
+    }
+  }
+
+  return null;
+};
+
+const assertCreditHolderAccess = async (creditHolderId, organisationId, dbClient) => {
+  const creditHolder = await db.getCreditHolderById(creditHolderId, dbClient);
+  if (!creditHolder || creditHolder.organisation_id !== organisationId) {
+    const err = new Error('Credit holder not found or access denied');
+    err.statusCode = 403;
+    throw err;
+  }
+  return creditHolder;
+};
+
 const getAllSales = async (req, res) => {
   const timer = createTimer('GET /api/sales');
   try {
@@ -81,6 +168,7 @@ const getSale = async (req, res) => {
 };
 
 const createSale = async (req, res) => {
+  const client = await pool.connect();
   try {
     // Note: openingStock from frontend is ignored - we calculate it from inventory
     const {
@@ -88,6 +176,25 @@ const createSale = async (req, res) => {
       miscellaneousCash, miscellaneousUPI,
       galaBalanceToday, credit, creditTaken, dailyExpenses, remarks
     } = req.body;
+
+    const validationError = validateSalePayload({
+      closingStock,
+      sale,
+      cashCollected,
+      upi,
+      miscellaneous,
+      miscellaneousCash,
+      miscellaneousUPI,
+      galaBalanceToday,
+      credit,
+      creditTaken,
+      dailyExpenses
+    });
+    if (validationError) {
+      return res.status(400).json({ error: validationError });
+    }
+
+    await client.query('BEGIN');
 
     console.log('=== CREATE SALE REQUEST ===');
     console.log('Closing Stock:', closingStock);
@@ -117,10 +224,10 @@ const createSale = async (req, res) => {
 
     // Auto-fetch opening stock from inventory table
     console.log('Fetching inventory for opening stock...');
-    const inventory = await db.getInventoryByOrganisationId(organisationId);
+    const inventory = await db.getInventoryByOrganisationId(organisationId, client);
 
     // Check if there were any orders on this date (optimized: only fetch orders for the specific date)
-    const ordersQuery = await pool.query(
+    const ordersQuery = await client.query(
       `SELECT * FROM orders WHERE organisation_id = $1 AND order_date = $2`,
       [organisationId, saleDate]
     );
@@ -154,20 +261,38 @@ const createSale = async (req, res) => {
     // For regular users, always check for duplicates (optimized: query only for specific user and date)
     if (req.user.role === 'user') {
       if (!userId) {
+        await client.query('ROLLBACK');
         return res.status(400).json({ error: 'User ID is required' });
       }
 
       // Optimized: Check for duplicate with a single targeted query instead of fetching all sales
-      const duplicateCheck = await pool.query(
+      const duplicateCheck = await client.query(
         `SELECT id FROM sales WHERE user_id = $1 AND DATE(date) = DATE($2)`,
         [userId, saleDate]
       );
 
       if (duplicateCheck.rows.length > 0) {
         console.log(`Duplicate sale detected for user ${userId} on date ${saleDate}`);
+        await client.query('ROLLBACK');
         return res.status(400).json({
           error: 'Sale already exists for this date. You can only submit one sale report per day. | इस तारीख के लिए बिक्री पहले से मौजूद है। आप प्रति दिन केवल एक बिक्री रिपोर्ट सबमिट कर सकते हैं।'
         });
+      }
+    }
+
+    // Verify all referenced credit holders belong to this organisation
+    if (Array.isArray(credit)) {
+      for (const creditItem of credit) {
+        if (creditItem.credit_holder_id && creditItem.creditgiven) {
+          await assertCreditHolderAccess(creditItem.credit_holder_id, organisationId, client);
+        }
+      }
+    }
+    if (Array.isArray(creditTaken)) {
+      for (const takenItem of creditTaken) {
+        if (takenItem.creditHolderId && takenItem.amount) {
+          await assertCreditHolderAccess(takenItem.creditHolderId, organisationId, client);
+        }
       }
     }
 
@@ -192,28 +317,21 @@ const createSale = async (req, res) => {
       creditTaken,
       remarks,
       status
-    });
+    }, client);
 
     // Only update inventory and credit for approved sales (admin-created)
     // Pending sales will be processed after admin approval
     if (status === 'approved') {
       // Update inventory: inventory_new = inventory_old - sale
       console.log('Updating inventory after sale...');
-      try {
-        if (Array.isArray(sale) && sale.length > 0) {
-          for (const saleItem of sale) {
-            if (saleItem.product_id && saleItem.sale) {
-              const saleQty = parseFloat(saleItem.sale);
-              await db.decrementInventory(organisationId, saleItem.product_id, saleQty);
-              console.log(`Decreased inventory for product ${saleItem.product_id} by ${saleQty}`);
-            }
+      if (Array.isArray(sale) && sale.length > 0) {
+        for (const saleItem of sale) {
+          if (saleItem.product_id && saleItem.sale) {
+            const saleQty = parseFloat(saleItem.sale);
+            await db.decrementInventory(organisationId, saleItem.product_id, saleQty, client);
+            console.log(`Decreased inventory for product ${saleItem.product_id} by ${saleQty}`);
           }
         }
-      } catch (inventoryError) {
-        console.error('Inventory error:', inventoryError);
-        // Delete the sale that was just created since inventory update failed
-        await db.deleteSale(newSale.id);
-        throw inventoryError;
       }
 
       // Update credit holder outstanding: add credit given to outstanding amount
@@ -231,12 +349,12 @@ const createSale = async (req, res) => {
             console.log(`Processing credit: ${creditAmount} for holder ${creditItem.credit_holder_id}`);
 
             // Get current outstanding before incrementing
-            const creditHolder = await db.getCreditHolderById(creditItem.credit_holder_id);
+            const creditHolder = await assertCreditHolderAccess(creditItem.credit_holder_id, organisationId, client);
             const previousOutstanding = parseFloat(creditHolder.amount_payable || 0);
             console.log(`Previous outstanding: ${previousOutstanding}`);
 
             // Increment outstanding
-            await db.incrementCreditHolderOutstanding(creditItem.credit_holder_id, creditAmount);
+            await db.incrementCreditHolderOutstanding(creditItem.credit_holder_id, creditAmount, client);
             const newOutstanding = previousOutstanding + creditAmount;
             console.log(`Added ${creditAmount} to credit holder ${creditItem.credit_holder_id} outstanding`);
             console.log(`New outstanding: ${newOutstanding}`);
@@ -253,7 +371,7 @@ const createSale = async (req, res) => {
               notes: null,
               transactionType: 'given',
               saleId: newSale.id
-            });
+            }, client);
             console.log('Created history entry:', historyEntry);
           } else {
             console.log('Skipping credit item - missing credit_holder_id or creditgiven');
@@ -272,11 +390,11 @@ const createSale = async (req, res) => {
             console.log(`Processing credit Collected: ${takenAmount} from holder ${takenItem.creditHolderId}`);
 
             // Get current outstanding before decrementing
-            const creditHolder = await db.getCreditHolderById(takenItem.creditHolderId);
+            const creditHolder = await assertCreditHolderAccess(takenItem.creditHolderId, organisationId, client);
             const previousOutstanding = parseFloat(creditHolder.amount_payable || 0);
 
             // Decrement outstanding (collecting credit)
-            await db.decrementCreditHolderOutstanding(takenItem.creditHolderId, takenAmount);
+            await db.decrementCreditHolderOutstanding(takenItem.creditHolderId, takenAmount, client);
             const newOutstanding = Math.max(0, previousOutstanding - takenAmount);
             console.log(`Reduced ${takenAmount} from credit holder ${takenItem.creditHolderId} outstanding`);
 
@@ -293,7 +411,7 @@ const createSale = async (req, res) => {
               saleId: newSale.id,
               collectedIn: takenItem.collectedIn, // 'cash_balance' or 'bank_balance'
               collectionType: 'collected_on_shop'
-            });
+            }, client);
             console.log(`Recorded credit Collected in history as 'collected_on_shop'`);
           }
         }
@@ -311,7 +429,7 @@ const createSale = async (req, res) => {
               description: expense.description || null,
               amount: parseFloat(expense.amount),
               expenseDate: date || new Date()
-            });
+            }, client);
             console.log(`Created expense: ${expense.name} - ₹${expense.amount}`);
           }
         }
@@ -332,21 +450,28 @@ const createSale = async (req, res) => {
               description: expense.description || null,
               amount: parseFloat(expense.amount),
               expenseDate: date || new Date()
-            });
+            }, client);
             console.log(`Created expense (pending): ${expense.name} - ₹${expense.amount}`);
           }
         }
       }
     }
 
+    await client.query('COMMIT');
     res.status(201).json(newSale);
   } catch (error) {
+    await client.query('ROLLBACK');
     console.error('Error creating sale:', error);
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     // Check if it's an inventory validation error
     if (error.message && error.message.includes('Insufficient inventory')) {
       return res.status(400).json({ error: error.message });
     }
     res.status(500).json({ error: 'Server error' });
+  } finally {
+    client.release();
   }
 };
 
@@ -375,6 +500,18 @@ const updateSale = async (req, res) => {
     if (req.user.role === 'user' && existingSale.user_id !== req.user.id) {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'Access denied' });
+    }
+
+    // Users cannot edit reports once an admin has approved them
+    if (req.user.role === 'user' && existingSale.status === 'approved') {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Approved sales cannot be modified by salesperson' });
+    }
+
+    const validationError = validateSalePayload({ closingStock, sale, cashCollected, upi, credit });
+    if (validationError) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: validationError });
     }
 
     // Only adjust inventory and credit holders if the sale is already approved
@@ -434,8 +571,8 @@ const updateSale = async (req, res) => {
         for (const newItem of credit) {
           if (newItem.credit_holder_id && newItem.creditgiven) {
             const newCreditAmount = parseFloat(newItem.creditgiven);
-            const holder = await db.getCreditHolderById(newItem.credit_holder_id, client);
-            const prev = parseFloat(holder?.amount_payable || 0);
+            const holder = await assertCreditHolderAccess(newItem.credit_holder_id, existingSale.organisation_id, client);
+            const prev = parseFloat(holder.amount_payable || 0);
             await db.incrementCreditHolderOutstanding(newItem.credit_holder_id, newCreditAmount, client);
             await db.createCreditCollectionHistory({
               organisationId: existingSale.organisation_id,
@@ -470,6 +607,9 @@ const updateSale = async (req, res) => {
   } catch (error) {
     await client.query('ROLLBACK');
     console.error(error);
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     // Check if it's an inventory validation error
     if (error.message && error.message.includes('Insufficient inventory')) {
       return res.status(400).json({ error: error.message });
@@ -522,6 +662,23 @@ const approveSale = async (req, res) => {
     }
 
     const organisationId = req.user.organisationId;
+
+    const approvalValidationError = validateSalePayload({
+      closingStock,
+      sale,
+      cashCollected,
+      upi,
+      miscellaneousCash,
+      miscellaneousUPI,
+      galaBalanceToday,
+      credit,
+      creditTaken,
+      dailyExpenses
+    });
+    if (approvalValidationError) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: approvalValidationError });
+    }
 
     // If date is being changed, check for conflicts with other sales by the same user
     if (date !== undefined) {
@@ -599,7 +756,7 @@ const approveSale = async (req, res) => {
           const creditAmount = parseFloat(creditItem.creditgiven);
 
           // Get current outstanding before incrementing
-          const creditHolder = await db.getCreditHolderById(creditItem.credit_holder_id, client);
+          const creditHolder = await assertCreditHolderAccess(creditItem.credit_holder_id, organisationId, client);
           const previousOutstanding = parseFloat(creditHolder.amount_payable || 0);
 
           // Increment outstanding
@@ -635,7 +792,7 @@ const approveSale = async (req, res) => {
           const collectedIn = creditTakenItem.collectedIn || 'cash_balance';
 
           // Get current outstanding before decrementing
-          const creditHolder = await db.getCreditHolderById(creditTakenItem.creditHolderId, client);
+          const creditHolder = await assertCreditHolderAccess(creditTakenItem.creditHolderId, organisationId, client);
           const previousOutstanding = parseFloat(creditHolder.amount_payable || 0);
 
           // Decrement outstanding
@@ -796,6 +953,9 @@ const approveSale = async (req, res) => {
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('Error approving sale:', error);
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
     // Check if it's an inventory validation error
     if (error.message && error.message.includes('Insufficient inventory')) {
       return res.status(400).json({ error: error.message });

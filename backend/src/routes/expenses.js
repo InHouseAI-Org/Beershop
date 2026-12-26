@@ -7,10 +7,11 @@ const {
   updateExpense,
   deleteExpense
 } = require('../controllers/expenseController');
-const { authMiddleware } = require('../middleware/auth');
+const { authMiddleware, adminOnly } = require('../middleware/auth');
 
 // All routes require authentication
 router.use(authMiddleware);
+router.use(adminOnly);
 
 // Create new expense
 router.post('/', createExpense);

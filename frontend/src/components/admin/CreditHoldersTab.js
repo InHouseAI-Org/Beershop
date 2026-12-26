@@ -532,7 +532,7 @@ const CreditHoldersTab = () => {
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '800px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
               <h2 style={{ margin: 0 }}>Credit History - {selectedCreditHolder.name}</h2>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <button
                   onClick={handleExportPDF}
                   className="btn btn-primary"
@@ -559,7 +559,7 @@ const CreditHoldersTab = () => {
               marginBottom: '1.5rem',
               border: '1px solid #dee2e6'
             }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '1rem' }}>
                 <div>
                   <p style={{ margin: 0, fontSize: '0.875rem', color: '#666' }}>Contact</p>
                   <p style={{ margin: '0.25rem 0 0 0', fontSize: '1rem', fontWeight: '600' }}>
@@ -592,7 +592,7 @@ const CreditHoldersTab = () => {
                 No transaction history found for this credit holder
               </div>
             ) : (
-              <div style={{ maxHeight: '400px', overflowY: 'auto' }}>
+              <div style={{ maxHeight: '400px', overflowY: 'auto', overflowX: 'auto' }}>
                 <table className="table">
                   <thead style={{ position: 'sticky', top: 0, backgroundColor: '#fff', zIndex: 1 }}>
                     <tr>
@@ -620,7 +620,9 @@ const CreditHoldersTab = () => {
                           <td>
                             <span style={{
                               borderRadius: '4px',
-                              fontSize: '8px',
+                              fontSize: '0.75rem',
+                              padding: '0.2rem 0.45rem',
+                              whiteSpace: 'nowrap',
                               fontWeight: '600',
                               color: isGiven ? '#856404' : '#155724',
                               border: isGiven ? '1px solid #ffc107' : '1px solid #4CAF50'
@@ -674,7 +676,7 @@ const CreditHoldersTab = () => {
             )}
 
             {creditHolderHistory.length > 0 && (
-              <div style={{ marginTop: '1rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ marginTop: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '1rem' }}>
                 <div style={{
                   padding: '1rem',
                   backgroundColor: '#fff3cd',

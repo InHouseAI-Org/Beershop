@@ -143,6 +143,12 @@ const createOrder = async (req, res) => {
 
     const organisationId = req.user.organisationId;
 
+    const distributor = await db.getDistributorById(distributorId, client);
+    if (!distributor || distributor.organisation_id !== organisationId) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Distributor not found or access denied' });
+    }
+
     // Use the date provided from frontend, or default to today if not provided
     let orderDateString = orderDate;
     if (!orderDateString) {
@@ -257,7 +263,14 @@ const updateOrder = async (req, res) => {
     if (orderDate !== undefined) updates.orderDate = orderDate;
     if (remarks !== undefined) updates.remarks = remarks;
     if (billNumber !== undefined) updates.billNumber = billNumber.trim();
-    if (distributorId !== undefined) updates.distributorId = distributorId;
+    if (distributorId !== undefined) {
+      const distributor = await db.getDistributorById(distributorId, client);
+      if (!distributor || distributor.organisation_id !== req.user.organisationId) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Distributor not found or access denied' });
+      }
+      updates.distributorId = distributorId;
+    }
 
     // If order items are being changed, adjust inventory first, update order, then recalculate average buy prices
     const affectedProductIds = new Set();

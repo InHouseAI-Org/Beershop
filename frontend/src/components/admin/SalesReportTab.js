@@ -18,6 +18,8 @@ const SalesReportTab = () => {
   const [approvalSale, setApprovalSale] = useState(null);
   const [approvalForm, setApprovalForm] = useState({});
   const [approvalError, setApprovalError] = useState('');
+  const [isProcessingApproval, setIsProcessingApproval] = useState(false);
+  const [isAllocating, setIsAllocating] = useState(false);
 
   // Balance allocation state
   const [allocatedBalances, setAllocatedBalances] = useState({});
@@ -97,9 +99,9 @@ const SalesReportTab = () => {
 
       setSalesByMonth(sortedGrouped);
 
-      // Set the first (most recent) month as active
+      // Preserve selected month across refreshes; fall back to most recent month
       if (sortedMonths.length > 0) {
-        setActiveMonth(sortedMonths[0]);
+        setActiveMonth(prev => (prev && sortedGrouped[prev] ? prev : sortedMonths[0]));
       }
 
       setLoading(false);
@@ -186,7 +188,7 @@ const SalesReportTab = () => {
   };
 
   const handleAllocationFieldChange = (field, value) => {
-    if (!allocationSale) return;
+    if (!allocationSale || isAllocating) return;
 
     // Calculate total available for allocation
     // cash_collected already includes: cash sales + credit collected (cash) - credit given - expenses + misc cash
@@ -206,7 +208,7 @@ const SalesReportTab = () => {
   };
 
   const handleSubmitAllocation = async () => {
-    if (!allocationSale) return;
+    if (!allocationSale || isAllocating) return;
 
     // Calculate total available for allocation
     // cash_collected already includes: cash sales + credit collected (cash) - credit given - expenses + misc cash
@@ -241,6 +243,7 @@ const SalesReportTab = () => {
 
     if (!confirmed) return;
 
+    setIsAllocating(true);
     try {
       await api.post('/balances', {
         salesId: allocationSale.id,
@@ -262,6 +265,8 @@ const SalesReportTab = () => {
     } catch (err) {
       console.error('Error allocating balance:', err);
       setAllocationError(err.response?.data?.error || 'Failed to allocate balance');
+    } finally {
+      setIsAllocating(false);
     }
   };
 
@@ -272,7 +277,7 @@ const SalesReportTab = () => {
   const handleOpenApprovalModal = (sale) => {
     setApprovalSale(sale);
 
-    // Initialize product data from sale
+    // Initialize product data from sale and include any newly added products
     const productDataMap = {};
     if (sale.opening_stock && Array.isArray(sale.opening_stock)) {
       sale.opening_stock.forEach(item => {
@@ -281,6 +286,18 @@ const SalesReportTab = () => {
           closingStock: 0,
           sale: 0
         };
+      });
+    }
+
+    if (Array.isArray(products)) {
+      products.forEach(product => {
+        if (!productDataMap[product.id]) {
+          productDataMap[product.id] = {
+            openingStock: 0,
+            closingStock: 0,
+            sale: 0
+          };
+        }
       });
     }
 
@@ -517,7 +534,16 @@ const SalesReportTab = () => {
   };
 
   const handleApproveSale = async () => {
-    if (!approvalSale) return;
+    if (!approvalSale || isProcessingApproval) return;
+
+    const invalidEntry = Object.values(approvalForm.productData || {}).find(
+      item => (item.closingStock !== '' && parseFloat(item.closingStock) < 0) ||
+              (item.sale !== '' && parseFloat(item.sale) < 0)
+    );
+    if (invalidEntry) {
+      setApprovalError('Closing stock and sale quantities cannot be negative.');
+      return;
+    }
 
     const confirmed = window.confirm(
       `Are you sure you want to approve this sale?\n\n` +
@@ -528,6 +554,7 @@ const SalesReportTab = () => {
 
     if (!confirmed) return;
 
+    setIsProcessingApproval(true);
     try {
       const openingStockData = [];
       const closingStockData = [];
@@ -614,11 +641,13 @@ const SalesReportTab = () => {
     } catch (err) {
       console.error('Error approving sale:', err);
       setApprovalError(err.response?.data?.error || 'Failed to approve sale');
+    } finally {
+      setIsProcessingApproval(false);
     }
   };
 
   const handleRejectSale = async () => {
-    if (!approvalSale) return;
+    if (!approvalSale || isProcessingApproval) return;
 
     const confirmed = window.confirm(
       `⚠️ WARNING: Are you sure you want to REJECT and DELETE this sale?\n\n` +
@@ -637,7 +666,7 @@ const SalesReportTab = () => {
     // Double confirmation for safety
     const doubleConfirmed = window.confirm(
       `FINAL CONFIRMATION:\n\n` +
-      `Type OK to confirm deletion of this sale report.\n\n` +
+      `Click OK to confirm deletion of this sale report.\n\n` +
       `Delete sale from ${new Date(approvalSale.date).toLocaleDateString()}?`
     );
 
@@ -693,7 +722,7 @@ const SalesReportTab = () => {
           {/* Desktop Table View */}
           <div className="desktop-only table-container" style={{
             borderRadius: '12px',
-            overflow: 'hidden',
+            overflowX: 'auto',
             boxShadow: '0 4px 20px rgba(0, 0, 0, 0.08)',
             border: '2px solid #ffc107'
           }}>
@@ -797,7 +826,7 @@ const SalesReportTab = () => {
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(92px, 100%), 1fr))', gap: '0.5rem', marginBottom: '1rem' }}>
                     <div style={{ textAlign: 'center', padding: '0.75rem', background: 'rgba(255, 255, 255, 0.7)', borderRadius: '8px' }}>
                       <div style={{ fontSize: '0.7rem', color: '#666', marginBottom: '0.25rem' }}>CASH</div>
                       <div style={{ fontSize: '1rem', fontWeight: '700', color: '#000' }}>
@@ -851,7 +880,7 @@ const SalesReportTab = () => {
         <>
           {/* Month Summary Stats */}
           {activeMonth && salesByMonth[activeMonth] && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'clamp(0.75rem, 2vw, 1.5rem)', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 'clamp(0.75rem, 2vw, 1.5rem)', marginBottom: '1.5rem' }}>
               <div className="card" style={{ textAlign: 'center', background: 'linear-gradient(135deg, #000 0%, #1a1a1a 100%)', color: 'white' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
                   <h3 style={{ color: 'white', fontSize: '0.875rem', textTransform: 'uppercase', letterSpacing: '0.5px', margin: 0 }}>
@@ -950,7 +979,7 @@ const SalesReportTab = () => {
           {activeMonth && salesByMonth[activeMonth] && (
             <div className="desktop-only table-container" style={{
               borderRadius: '12px',
-              overflow: 'hidden',
+              overflowX: 'auto',
               boxShadow: '0 4px 20px rgba(0, 0, 0, 0.08)',
               border: '1px solid #e0e0e0'
             }}>
@@ -1155,7 +1184,7 @@ const SalesReportTab = () => {
                       </div>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 2fr)', gap: '0.75rem', marginBottom: '1rem', width: '100%' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(130px, 100%), 1fr))', gap: '0.5rem', marginBottom: '1rem', width: '100%' }}>
                       <div style={{ textAlign: 'center', padding: '0.75rem', background: 'rgba(0, 0, 0, 0.05)', borderRadius: '8px' }}>
                         <div style={{ fontSize: '0.7rem', color: '#666', marginBottom: '0.25rem' }}>CASH</div>
                         <div style={{ fontSize: '1rem', fontWeight: '700', color: '#000' }}>
@@ -1256,7 +1285,7 @@ const SalesReportTab = () => {
                 <h3 style={{ color: 'white', fontSize: '1rem', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '1rem' }}>
                   Month Total
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(155px, 100%), 1fr))', gap: '1rem' }}>
                   <div>
                     <div style={{ fontSize: '0.75rem', opacity: 0.8, marginBottom: '0.25rem' }}>Cash</div>
                     <div style={{ fontSize: '1.125rem', fontWeight: '700' }}>
@@ -1338,8 +1367,8 @@ const SalesReportTab = () => {
                   color: 'black',
                   border: 'none',
                   borderRadius: '50%',
-                  width: '36px',
-                  height: '36px',
+                  width: '44px',
+                  height: '44px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -1349,7 +1378,7 @@ const SalesReportTab = () => {
                 <X size={20} />
               </button>
 
-              <h3 style={{ color: 'black', margin: 0, fontSize: '1.5rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <h3 style={{ color: 'black', margin: 0, paddingRight: '3.25rem', fontSize: '1.5rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <Wallet size={28} />
                 Allocate Balance | शेष आवंटित करें
               </h3>
@@ -1545,9 +1574,10 @@ const SalesReportTab = () => {
                 <button
                   className="btn btn-primary"
                   onClick={handleSubmitAllocation}
+                  disabled={isAllocating}
                   style={{ flex: 1, padding: '1rem', fontSize: '1rem', fontWeight: '600' }}
                 >
-                  Allocate Balance | आवंटित करें
+                  {isAllocating ? 'Allocating...' : 'Allocate Balance | आवंटित करें'}
                 </button>
                 <button
                   className="btn btn-secondary"
@@ -1614,8 +1644,8 @@ const SalesReportTab = () => {
                   color: 'white',
                   border: 'none',
                   borderRadius: '50%',
-                  width: '40px',
-                  height: '40px',
+                  width: '44px',
+                  height: '44px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -1628,7 +1658,7 @@ const SalesReportTab = () => {
                 <X size={20} />
               </button>
 
-              <h2 style={{ color: 'white', margin: 0, fontWeight: '700', fontSize: '1.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <h2 style={{ color: 'white', margin: 0, paddingRight: '3.25rem', fontWeight: '700', fontSize: '1.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <FileText size={28} />
                 Sales Report
               </h2>
@@ -1647,7 +1677,7 @@ const SalesReportTab = () => {
                 borderRadius: '12px',
                 border: '1px solid #dee2e6'
               }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '1.5rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <div style={{ background: '#000', color: 'white', borderRadius: '8px', padding: '0.5rem', display: 'flex' }}>
                       <User size={20} />
@@ -1685,7 +1715,7 @@ const SalesReportTab = () => {
                   Product Sales Details
                 </h3>
                 {/* Desktop View */}
-                <div className="desktop-only" style={{ borderRadius: '12px', overflow: 'hidden', border: '2px solid #000', boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)' }}>
+                <div className="desktop-only table-container" style={{ borderRadius: '12px', overflowX: 'auto', border: '2px solid #000', boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)' }}>
                   <table className="table" style={{ marginBottom: 0 }}>
                     <thead style={{ backgroundColor: '#000' }}>
                       <tr>
@@ -1903,7 +1933,7 @@ const SalesReportTab = () => {
                   <FileText size={24} style={{ color: '#2196F3' }} />
                   Calculated Values | गणना किए गए मान
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '1.5rem' }}>
                   {/* UPI Sales */}
                   <div className="card" style={{ textAlign: 'center', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', color: 'white', padding: '1.5rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
@@ -1966,7 +1996,7 @@ const SalesReportTab = () => {
                   <Wallet size={22} style={{ color: '#2196F3' }} />
                   Collections Breakdown | संग्रह विवरण
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.5rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(230px, 100%), 1fr))', gap: '1.5rem' }}>
                   <div className="card" style={{ textAlign: 'center', background: 'linear-gradient(135deg, #000 0%, #1a1a1a 100%)', color: 'white', padding: '1.5rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
                       <DollarSign size={20} />
@@ -2017,7 +2047,7 @@ const SalesReportTab = () => {
                     <TrendingUp size={22} style={{ color: '#ff9800' }} />
                     Credit Given
                   </h3>
-                  <div style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #e0e0e0' }}>
+                  <div className="table-container" style={{ borderRadius: '12px', overflowX: 'auto', border: '1px solid #e0e0e0' }}>
                     <table className="table" style={{ marginBottom: 0 }}>
                       <thead style={{ backgroundColor: '#ff9800' }}>
                         <tr>
@@ -2051,7 +2081,7 @@ const SalesReportTab = () => {
                     <TrendingUp size={22} style={{ color: '#4CAF50' }} />
                     Credit Collected
                   </h3>
-                  <div style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #e0e0e0' }}>
+                  <div className="table-container" style={{ borderRadius: '12px', overflowX: 'auto', border: '1px solid #e0e0e0' }}>
                     <table className="table" style={{ marginBottom: 0 }}>
                       <thead style={{ backgroundColor: '#4CAF50' }}>
                         <tr>
@@ -2105,7 +2135,7 @@ const SalesReportTab = () => {
                       <thead style={{ backgroundColor: '#f44336' }}>
                         <tr>
                           <th style={{ color: 'white', padding: '1rem', maxWidth: '200px' }}>Expense Name</th>
-                          <th style={{ color: 'white', padding: '1rem', maxWidth: '20px' }}>Description</th>
+                          <th style={{ color: 'white', padding: '1rem', maxWidth: '260px' }}>Description</th>
                           <th style={{ color: 'white', padding: '1rem' }}>Amount</th>
                         </tr>
                       </thead>
@@ -2138,7 +2168,7 @@ const SalesReportTab = () => {
                   Balance Allocation
                 </h3>
                 {selectedSale.balances ? (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.5rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(230px, 100%), 1fr))', gap: '1.5rem' }}>
                     <div className="card" style={{ textAlign: 'center', background: 'linear-gradient(135deg, #000 0%, #1a1a1a 100%)', color: 'white', padding: '1.5rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
                         <DollarSign size={20} />
@@ -2223,7 +2253,7 @@ const SalesReportTab = () => {
                     Total Collection
                   </h3>
                 </div>
-                <p style={{ fontSize: '3rem', fontWeight: '700', margin: 0 }}>
+                <p style={{ fontSize: 'clamp(1.75rem, 6vw, 3rem)', fontWeight: '700', margin: 0, wordBreak: 'break-word' }}>
                   ₹{(parseFloat(selectedSale.cash_collected || 0) + parseFloat(selectedSale.upi || 0)).toFixed(2)}
                 </p>
               </div>
@@ -2553,7 +2583,7 @@ const SalesReportTab = () => {
               {/* UPI & Gala Balance */}
               <div style={{ marginBottom: '2rem' }}>
                 <h4 style={{ fontSize: '1.125rem', fontWeight: '700', marginBottom: '1rem' }}>UPI & Gala Balance</h4>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '1rem' }}>
                   <div className="form-group">
                     <label style={{ fontSize: '0.875rem', fontWeight: '600', display: 'block', marginBottom: '0.5rem' }}>
                       Total UPI Received Today | आज कुल UPI प्राप्त
@@ -2561,8 +2591,22 @@ const SalesReportTab = () => {
                     <input
                       type="number"
                       className="form-control"
-                      value={approvalForm.upiTotal || 0}
+                      value={approvalForm.upiTotal ?? 0}
                       onChange={(e) => setApprovalForm({ ...approvalForm, upiTotal: e.target.value })}
+                      step="0.01"
+                      min="0"
+                      style={{ fontSize: '1.125rem', padding: '0.75rem' }}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label style={{ fontSize: '0.875rem', fontWeight: '600', display: 'block', marginBottom: '0.5rem' }}>
+                      Gala Balance Today | आज का गल्ला शेष
+                    </label>
+                    <input
+                      type="number"
+                      className="form-control"
+                      value={approvalForm.galaBalanceToday ?? 0}
+                      onChange={(e) => setApprovalForm({ ...approvalForm, galaBalanceToday: e.target.value })}
                       step="0.01"
                       min="0"
                       style={{ fontSize: '1.125rem', padding: '0.75rem' }}
@@ -2574,7 +2618,7 @@ const SalesReportTab = () => {
               {/* Miscellaneous */}
               <div style={{ marginBottom: '2rem' }}>
                 <h4 style={{ fontSize: '1.125rem', fontWeight: '700', marginBottom: '1rem' }}>Extra (Chakhna, Bag, etc) | अतिरिक्त</h4>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '1rem' }}>
                   <div className="form-group">
                     <label style={{ fontSize: '0.875rem', fontWeight: '600', display: 'block', marginBottom: '0.5rem' }}>
                       Cash
@@ -2924,7 +2968,7 @@ const SalesReportTab = () => {
               {/* Calculated Values */}
               <div style={{ marginBottom: '2rem' }}>
                 <h4 style={{ fontSize: '1.125rem', fontWeight: '700', marginBottom: '1rem' }}>Calculated Values | गणना किए गए मान</h4>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem', marginBottom: '1rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(165px, 100%), 1fr))', gap: '1rem', marginBottom: '1rem' }}>
                   <div style={{ padding: '1rem', backgroundColor: '#e8f5e9', borderRadius: '8px', border: '2px solid #4caf50' }}>
                     <div style={{ fontSize: '0.875rem', color: '#2e7d32', marginBottom: '0.25rem' }}>UPI Sales | UPI बिक्री</div>
                     <div style={{ fontSize: '1.5rem', fontWeight: '700', color: '#1b5e20' }}>
@@ -2968,21 +3012,22 @@ const SalesReportTab = () => {
                 <button
                   className="btn btn-primary"
                   onClick={handleApproveSale}
-                  style={{ flex: 1, minWidth: '200px', padding: '1rem', fontSize: '1rem', fontWeight: '600', background: '#4CAF50' }}
+                  disabled={isProcessingApproval}
+                  style={{ flex: '1 1 170px', minWidth: 0, padding: '1rem', fontSize: '1rem', fontWeight: '600', background: '#4CAF50' }}
                 >
-                  Approve Sale
+                  {isProcessingApproval ? 'Approving...' : 'Approve Sale'}
                 </button>
                 <button
                   className="btn btn-danger"
                   onClick={handleRejectSale}
-                  style={{ flex: 1, minWidth: '200px', padding: '1rem', fontSize: '1rem', fontWeight: '600', background: '#dc3545' }}
+                  style={{ flex: '1 1 170px', minWidth: 0, padding: '1rem', fontSize: '1rem', fontWeight: '600', background: '#dc3545' }}
                 >
                   Reject & Delete
                 </button>
                 <button
                   className="btn btn-secondary"
                   onClick={handleCloseApprovalModal}
-                  style={{ flex: 1, minWidth: '200px', padding: '1rem', fontSize: '1rem' }}
+                  style={{ flex: '1 1 170px', minWidth: 0, padding: '1rem', fontSize: '1rem' }}
                 >
                   Cancel
                 </button>
@@ -3069,8 +3114,8 @@ const SalesReportTab = () => {
           .modal button[style*="position: absolute"][style*="top: 1.5rem"] {
             top: 0.75rem !important;
             right: 0.75rem !important;
-            width: 32px !important;
-            height: 32px !important;
+            width: 44px !important;
+            height: 44px !important;
           }
 
           /* Form Controls */
@@ -3206,7 +3251,7 @@ const SalesReportTab = () => {
 
           /* Detailed Sales Modal - Basic Info Grid */
           .modal div[style*="gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr'))"],
-          .modal div[style*="gridTemplateColumns: repeat(auto-fit, minmax(200px, 1fr))"] {
+          .modal div[style*="gridTemplateColumns: repeat(auto-fit, minmax(min(200px, 100%), 1fr))"] {
             grid-template-columns: 1fr !important;
             gap: 1rem !important;
           }

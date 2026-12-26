@@ -8,10 +8,11 @@ const {
   getPaymentHistory,
   deletePayment
 } = require('../controllers/distributorPaymentsController');
-const { authMiddleware } = require('../middleware/auth');
+const { authMiddleware, adminOnly } = require('../middleware/auth');
 
 // All routes require authentication
 router.use(authMiddleware);
+router.use(adminOnly);
 
 // Get ledger for a distributor (orders + payments)
 router.get('/:id/ledger', getDistributorLedger);

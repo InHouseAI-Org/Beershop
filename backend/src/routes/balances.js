@@ -7,24 +7,24 @@ const {
   getOrganisationBalances,
   updateOrganisationBalances
 } = require('../controllers/balanceController');
-const { authMiddleware } = require('../middleware/auth');
+const { authMiddleware, adminOnly } = require('../middleware/auth');
 
 // All routes require authentication
 router.use(authMiddleware);
 
 // Create or update balance for a sales entry
-router.post('/', createBalance);
+router.post('/', adminOnly, createBalance);
 
 // Get all balances for organisation
-router.get('/', getBalances);
+router.get('/', adminOnly, getBalances);
 
 // Get organisation balance summary
 router.get('/organisation', getOrganisationBalances);
 
 // Get balance for specific sales entry
-router.get('/sales/:salesId', getBalanceBySalesId);
+router.get('/sales/:salesId', adminOnly, getBalanceBySalesId);
 
 // Update organisation master balances
-router.put('/organisation', updateOrganisationBalances);
+router.put('/organisation', adminOnly, updateOrganisationBalances);
 
 module.exports = router;

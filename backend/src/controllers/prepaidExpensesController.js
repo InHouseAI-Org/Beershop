@@ -6,8 +6,6 @@ const pool = require('../config/database');
 const createPrepaidExpense = async (req, res) => {
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-
     const organisationId = req.user.organisationId;
     const {
       recurringExpenseId,
@@ -35,6 +33,8 @@ const createPrepaidExpense = async (req, res) => {
     if (advancePeriods <= 0) {
       return res.status(400).json({ error: 'advancePeriods must be greater than 0' });
     }
+
+    await client.query('BEGIN');
 
     // Get recurring expense details
     const recurringExpenseQuery = `
@@ -260,6 +260,16 @@ const getPrepaidExpenseById = async (req, res) => {
  * @param {string} req.body.simulateDate - Optional date to simulate (YYYY-MM-DD format)
  */
 const runDailyAmortization = async (req, res) => {
+  const expectedCronSecret = process.env.CRON_SECRET;
+  if (expectedCronSecret) {
+    const authHeader = req.headers.authorization || '';
+    const bearerSecret = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const headerSecret = req.headers['x-cron-secret'] || bearerSecret;
+    if (headerSecret !== expectedCronSecret) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

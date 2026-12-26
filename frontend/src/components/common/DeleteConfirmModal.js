@@ -62,8 +62,10 @@ const DeleteConfirmModal = ({
       <div
         style={{
           position: 'relative',
-          margin: '3rem auto',
+          margin: '1.5rem auto',
+          padding: '0 0.75rem',
           maxWidth: '540px',
+          width: '100%',
           animation: 'modalSlideIn 0.2s ease-out'
         }}
         onClick={(e) => e.stopPropagation()}
@@ -118,10 +120,16 @@ const DeleteConfirmModal = ({
               type="button"
               onClick={onClose}
               disabled={isDeleting}
+              aria-label="Close modal"
               style={{
                 background: 'none',
                 border: 'none',
                 cursor: isDeleting ? 'not-allowed' : 'pointer',
+                minWidth: '44px',
+                minHeight: '44px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 padding: '0.25rem',
                 opacity: isDeleting ? 0.5 : 1,
                 transition: 'opacity 0.2s'
@@ -230,10 +238,11 @@ const DeleteConfirmModal = ({
           {/* Footer */}
           <div
             style={{
-              padding: '1.25rem 1.5rem',
+              padding: '1rem 1.25rem',
               backgroundColor: '#f8f9fa',
               borderTop: '1px solid #dee2e6',
               display: 'flex',
+              flexWrap: 'wrap',
               gap: '0.75rem',
               justifyContent: 'flex-end'
             }}
@@ -243,8 +252,8 @@ const DeleteConfirmModal = ({
               onClick={onClose}
               disabled={isDeleting}
               style={{
-                padding: '0.75rem 1.5rem',
-                fontSize: '1rem',
+                padding: '0.75rem 1rem',
+                fontSize: '0.95rem',
                 fontWeight: '600',
                 borderRadius: '6px',
                 border: '2px solid #6c757d',
@@ -253,7 +262,8 @@ const DeleteConfirmModal = ({
                 cursor: isDeleting ? 'not-allowed' : 'pointer',
                 opacity: isDeleting ? 0.6 : 1,
                 transition: 'all 0.2s',
-                minWidth: '100px'
+                flex: '1 1 110px',
+                minHeight: '44px'
               }}
               onMouseEnter={(e) => {
                 if (!isDeleting) {
@@ -273,8 +283,8 @@ const DeleteConfirmModal = ({
               onClick={onConfirm}
               disabled={isDeleting}
               style={{
-                padding: '0.75rem 1.5rem',
-                fontSize: '1rem',
+                padding: '0.75rem 1rem',
+                fontSize: '0.95rem',
                 fontWeight: '700',
                 borderRadius: '6px',
                 border: '2px solid #dc3545',
@@ -283,7 +293,8 @@ const DeleteConfirmModal = ({
                 cursor: isDeleting ? 'not-allowed' : 'pointer',
                 opacity: isDeleting ? 0.7 : 1,
                 transition: 'all 0.2s',
-                minWidth: '140px',
+                flex: '1.5 1 140px',
+                minHeight: '44px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
